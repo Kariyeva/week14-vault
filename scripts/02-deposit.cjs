@@ -23,7 +23,7 @@ async function main() {
     preflightCommitment: "confirmed",
   });
   const idl = require("../target/idl/simple_vault.json");
-  if (idl.address !== "7Uk6iKLVg1JELBsXuqwHMzfu87QzzpUsGYW8VSaoYa8f") {
+  if (idl.address !== "Cbr13rbxieZvvV29kiZVwWSSWS4QuHhFrnuuuRJiZ2kq") {
     throw new Error("Неверный адрес программы задания 12");
   }
   const program = new anchor.Program(idl, provider);

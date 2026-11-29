@@ -1,14 +1,56 @@
 use anchor_lang::prelude::*;
 use anchor_spl::token::{self, Burn, Mint, MintTo, Token, TokenAccount, Transfer};
 
-declare_id!("7Uk6iKLVg1JELBsXuqwHMzfu87QzzpUsGYW8VSaoYa8f");
+declare_id!("Cbr13rbxieZvvV29kiZVwWSSWS4QuHhFrnuuuRJiZ2kq");
 
 mod swap;
 pub use swap::*;
+mod position;
+pub use position::*;
 
 #[program]
 pub mod simple_vault {
     use super::*;
+
+    pub fn open_position<'a, 'b, 'c: 'info, 'info>(
+        ctx: Context<'a, 'b, 'c, 'info, VaultOpenPosition<'info>>,
+        tick_lower_index: i32,
+        tick_upper_index: i32,
+        tick_array_lower_start_index: i32,
+        tick_array_upper_start_index: i32,
+        amount_0_max: u64,
+        amount_1_max: u64,
+        base_0: bool,
+    ) -> Result<()> {
+        position::open_position(
+            ctx, tick_lower_index, tick_upper_index,
+            tick_array_lower_start_index, tick_array_upper_start_index,
+            amount_0_max, amount_1_max, base_0,
+        )
+    }
+
+    pub fn collect_fees<'a, 'b, 'c: 'info, 'info>(
+        ctx: Context<'a, 'b, 'c, 'info, VaultPosition<'info>>,
+    ) -> Result<()> {
+        position::collect_fees(ctx)
+    }
+
+    pub fn close_position<'a, 'b, 'c: 'info, 'info>(
+        ctx: Context<'a, 'b, 'c, 'info, VaultPosition<'info>>,
+        amount_0_min: u64,
+        amount_1_min: u64,
+    ) -> Result<()> {
+        position::close_position(ctx, amount_0_min, amount_1_min)
+    }
+
+    pub fn increase_liquidity<'a, 'b, 'c: 'info, 'info>(
+        ctx: Context<'a, 'b, 'c, 'info, VaultPosition<'info>>,
+        liquidity: u128,
+        amount_0_max: u64,
+        amount_1_max: u64,
+    ) -> Result<()> {
+        position::increase_liquidity(ctx, liquidity, amount_0_max, amount_1_max)
+    }
 
     pub fn initialize_swap(ctx: Context<InitializeSwap>) -> Result<()> {
         swap::initialize(ctx)
@@ -37,6 +79,9 @@ pub mod simple_vault {
             .ok_or(VaultError::MathOverflow)?;
         vault.paused = false;
         vault.swap_active = false;
+        vault.position_nft_mint = Pubkey::default();
+        vault.fees_collected_a = 0;
+        vault.fees_collected_b = 0;
         vault.total_tokens = 0;
         vault.total_shares = 0;
         vault.bump = ctx.bumps.vault_state;
@@ -470,10 +515,13 @@ pub struct VaultState {
     pub total_tokens: u64,           // 8  — всего токенов в vault
     pub total_shares: u64,           // 8  — всего выпущено shares
     pub bump: u8,                    // 1
+    pub position_nft_mint: Pubkey,
+    pub fees_collected_a: u64,
+    pub fees_collected_b: u64,
 }
 
 impl VaultState {
-    pub const LEN: usize = 8 + 32 + 32 + 32 + 32 + 32 + 8 + 1 + 1 + 8 + 8 + 1;
+    pub const LEN: usize = 8 + 32 + 32 + 32 + 32 + 32 + 8 + 1 + 1 + 8 + 8 + 1 + 32 + 8 + 8;
 }
 
 /// Карточка пользователя в vault.
@@ -531,4 +579,10 @@ pub enum VaultError {
     InvalidUserCard,
     #[msg("Cannot swap more than half of the vault's Mint A balance")]
     SwapLimitExceeded,
+    #[msg("Invalid position tick range")]
+    InvalidTickRange,
+    #[msg("A vault position is already open")]
+    PositionAlreadyOpen,
+    #[msg("The supplied NFT does not match the vault position")]
+    NoOpenPosition,
 }

@@ -147,7 +147,7 @@ pub fn execute_swap<'a, 'b, 'c: 'info, 'info>(
 
     let vault = &mut ctx.accounts.vault_state;
     vault.total_tokens = after_base;
-    vault.swap_active = after_second > 0;
+    vault.swap_active = after_second > 0 || vault.position_nft_mint != Pubkey::default();
 
     msg!(
         "Vault swap: input={}, output={}, minimum={}, to_second={}",
