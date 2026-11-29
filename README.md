@@ -25,3 +25,7 @@ Vault открывает позицию Raydium CLMM, пополняет её, �
 - `programs/simple_vault/src/position.rs` — открытие, пополнение, сбор комиссий и закрытие позиции.
 - `scripts/07-quote-position-swap.cjs`–`scripts/16-reopen-position.cjs` — сценарий демонстрации в Devnet.
 - Скрипты управления позицией используют IDL из `anchor build` и локальный `SOLANA_RPC_URL`. Скрипты 09, 10 и 12–16 без `--send` только симулируют операции. Сценарий рассчитан на состояние vault в момент демонстрации; результаты уже отправленных операций можно проверить по ссылкам выше.
+
+## Развёртывание программы в Devnet
+
+![Program ID и подпись транзакции](screenshots/week13-deploy.jpeg)
