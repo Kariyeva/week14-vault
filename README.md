@@ -8,6 +8,25 @@
 
 [Пример преподавателя для недели 14](https://github.com/0xnurda/vault-dev/commit/0da0a3b) использован как ориентир по функциям. Интерфейс и клиент адаптированы под ABI этого проекта: депозит явно передаёт закреплённый в vault счёт комиссии, а состояние стратегии читается из `swap_active`. В приложении хранится только необходимая часть IDL; при наличии локальной сборки Anchor её можно обновить командой `node app/scripts/sync-idl.cjs`.
 
+## Все недели проекта
+
+Недели 4–7 — подготовительные работы по Solana. На неделях 8–14 проект Liquidity Vault развивался от каркаса смарт-контракта до веб-приложения. Неделя 15 объединяет результаты для Demo Day.
+
+| Неделя | Что сделано | Материалы |
+|---|---|---|
+| 4 | Первая программа в Solana Devnet | [Hello Solana](https://github.com/Kariyeva/week4-hello-solana) |
+| 5 | Счётчик на Anchor | [Anchor Counter](https://github.com/Kariyeva/week5-anchor-counter) |
+| 6 | Профиль пользователя на PDA | [PDA Profile](https://github.com/Kariyeva/week6-pda-profile) |
+| 7 | Выпуск и переводы токена Token-2022 | [Token-2022](https://github.com/Kariyeva/week7-token2022) |
+| 8 | Каркас Liquidity Vault | [Vault](https://github.com/Kariyeva/week8-vault) |
+| 9 | Депозит и начисление долей | [Депозит и shares](https://github.com/Kariyeva/week9-vault) |
+| 10 | Вывод токенов через CPI | [CPI и вывод](https://github.com/Kariyeva/week10-vault) |
+| 11 | Тестовые токены и собственный пул Raydium CLMM | [Raydium CLMM](https://github.com/Kariyeva/week11-raydium) |
+| 12 | Обмен через Raydium с защитой от проскальзывания | [Swap](https://github.com/Kariyeva/week12-vault) |
+| 13 | Управление позицией, сбор комиссий и ребалансировка | [Транзакции и результаты](README.week13.md) · [Репозиторий](https://github.com/Kariyeva/week13-vault) |
+| 14 | Веб-интерфейс с Phantom, депозит и вывод | [Код приложения](app/) · [Скриншоты](screenshots/) |
+| 15 | Итоговый проект для Solana Demo Day | [Запуск и демонстрация](#демо-в-devnet) |
+
 ## Установка и проверка
 
 Из корня проекта:
