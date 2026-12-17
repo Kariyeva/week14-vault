@@ -1,1 +1,60 @@
-:root{font:16px system-ui,sans-serif;color:#ecf5f1;background:#10231d;color-scheme:dark}*{box-sizing:border-box}main{max-width:53rem;margin:auto;padding:2rem 1rem 3rem}header,.actions{display:flex;gap:1rem;flex-wrap:wrap}header{justify-content:space-between;align-items:center}h1{margin:.2rem 0}h2{margin:0 0 .8rem}section,form{border:1px solid #3e6053;background:#172e26;padding:1rem;margin:1rem 0;border-radius:1rem}form{flex:1;min-width:14rem;margin:0}label,input{display:block;width:100%}input{background:#10231d;border:1px solid #839b92;color:inherit;border-radius:.5rem;padding:.7rem;margin:.4rem 0}button{padding:.65rem .9rem;border-radius:.6rem;border:0;background:#a2e8c1;color:#10231d;font:inherit;cursor:pointer}button:disabled{opacity:.5;cursor:default}a{color:#b1e5d2}code{overflow-wrap:anywhere}.muted{color:#bfd3ca}.warning{color:#ffcead}p{line-height:1.5}small{display:block;min-height:2.9em;margin:.4rem 0}
+:root{font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#162f2c;background:#f3f6f4;--accent:#096652;--muted:#576f69}
+*{box-sizing:border-box}
+body,h1,h2,p{margin:0}
+main{width:min(1100px,93%);margin:auto;padding-bottom:40px;overflow-wrap:anywhere}
+header,nav,.title,header b,footer{display:flex;align-items:center;gap:20px;flex-wrap:wrap}
+header{padding:22px 0;border-bottom:1px solid #d7e2df}
+header b{font-size:21px;letter-spacing:-.7px;gap:10px}
+i{width:32px;height:32px;border-radius:10px;background:var(--accent);position:relative}
+i:before{content:"";position:absolute;inset:7px 9px 10px;border:solid #b4f6bc;border-width:0 4px 4px 0;transform:rotate(45deg)}
+nav{margin-left:24px}
+a{color:var(--accent);text-underline-offset:4px}
+nav a{text-decoration:none;color:var(--muted);padding:8px 0;border-bottom:2px solid transparent}
+.active,nav a:hover{color:var(--accent);border-color:currentColor}
+.network{margin-left:auto;font-size:13px}
+.network:before{content:"";display:inline-block;background:#14a477;border-radius:50%;width:8px;height:8px;margin-right:7px}
+button,input{font:inherit;border:0;border-radius:12px;padding:12px 17px;min-width:0}
+button{background:var(--accent);color:white;font-weight:600;cursor:pointer}
+button:hover:enabled{filter:brightness(1.18)}
+button:disabled{background:#e7eeeb;color:#5d716c;cursor:default}
+.title{justify-content:space-between;margin:30px 0 18px}
+h1{font-size:32px;letter-spacing:-1px}
+#refresh,#card{background:#e0ede7;color:var(--accent);font-size:13px}
+.pair,.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.grid{gap:16px;grid-template-columns:repeat(3,minmax(0,1fr));align-items:center}
+section,form{background:white;border:1px solid #dee7e3;border-radius:22px;padding:26px;margin-bottom:18px}
+.hero{background:#103e36;color:white;display:flex;flex-direction:column;justify-content:space-between}
+.hero .grid{grid-template-columns:1fr 1fr;margin:18px 0}
+.hero span,.hero footer{color:#b8ded1}
+.hero footer{border-top:1px solid #376057;padding-top:16px;gap:8px}
+.hero b{color:#b7f6c3}
+strong{display:block;font-size:21px;font-variant-numeric:tabular-nums;letter-spacing:-.5px}
+#tokens{font-size:44px;letter-spacing:-1.6px}
+h2{font-size:20px;letter-spacing:-.5px;margin-bottom:12px}
+p,label,small,.grid span,footer,#history{color:var(--muted);font-size:14px}
+p:not(:empty){margin-bottom:18px}
+#load,#role{color:#925220}
+#user-view{font-size:13px}
+input{display:block;width:100%;margin-top:7px;background:#f4f7f6;border:1px solid #dbe5e2;font-size:25px;color:inherit}
+small{display:block;padding:12px 0;min-height:50px}
+form button{width:100%}
+#history>div{display:grid;grid-template-columns:1fr 1fr 1fr 1.3fr auto;gap:10px;border-top:1px solid #e7eeeb;padding:13px 0}
+footer{gap:6px;font-size:13px}
+footer a{margin-right:10px}
+#swap,#clmm{color:#90511d;font-size:14px}
+@media(max-width:950px){
+nav{order:3;margin:0;width:100%}
+.grid{grid-template-columns:1fr 1fr}
+#history>div{grid-template-columns:1fr 1fr}
+}
+@media(max-width:720px){
+.pair{display:block}
+section,form{padding:19px}
+header{gap:12px}
+#connect{width:100%}
+h1{font-size:23px}
+.title{gap:6px;margin:18px 0}
+#refresh{padding:10px}
+#tokens{font-size:36px}
+header b{font-size:18px}
+}
