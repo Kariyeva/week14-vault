@@ -1,12 +1,21 @@
-# Задание 14 — Liquidity Vault Web MVP
+# Liquidity Vault — Solana DeFi Platform
 
-Кариева Карина · AlmaU · Solana Devnet
+Учебный проект AlmaU для **Solana Devnet**. Чтобы участвовать в общем пуле ликвидности, вкладчику пришлось бы самостоятельно рассчитывать долю и следить за действиями управляющего. Vault ведёт учёт в программе Solana. Вкладчик подписывает депозит или вывод в Phantom, видит расчёт до подписи и проверяет результат в Explorer. Стратегией управляет администратор.
 
-Веб-приложение подключает Phantom, читает состояние vault и балансы кошелька, создаёт карточку пользователя и отправляет депозит и вывод. Перед подписью показывает расчёт результата и комиссию депозита 1%. При активной стратегии интерфейс отключает пополнение и вывод, как и контракт.
+[Программа Devnet](https://explorer.solana.com/address/Cbr13rbxieZvvV29kiZVwWSSWS4QuHhFrnuuuRJiZ2kq?cluster=devnet) · Program ID `Cbr13rbxieZvvV29kiZVwWSSWS4QuHhFrnuuuRJiZ2kq`
 
-Используется программа из задания 13. Демо-vault создаётся для второго тестового mint этой программы, поэтому существующая позиция CLMM остаётся открытой. Результаты предыдущего задания сохранены в [README недели 13](README.week13.md).
+![Обзор Vault с данными Devnet](app/screenshots/dashboard.png)
 
-[Пример преподавателя для недели 14](https://github.com/0xnurda/vault-dev/commit/0da0a3b) использован как ориентир по функциям. Интерфейс и клиент адаптированы под ABI этого проекта: депозит явно передаёт закреплённый в vault счёт комиссии, а состояние стратегии читается из `swap_active`. В приложении хранится только необходимая часть IDL; при наличии локальной сборки Anchor её можно обновить командой `node app/scripts/sync-idl.cjs`.
+[Страница администратора](app/screenshots/admin.png) · [Мобильный экран](app/screenshots/mobile.png) · Архив исходного интерфейса [после депозита](screenshots/week14-deposit.png) и [после вывода](screenshots/week14-withdraw.png).
+
+## Команда и вклад
+
+| Участница | Вклад и зона ответственности |
+|---|---|
+| Кариева Карина | Исходный Liquidity Vault, контракт и недели 8–10, первоначальная реализация последующих этапов, включая исходный веб-клиент Phantom, расчёты и формы |
+| Участница 2 | Зона доработки недель 11–12 — AMM, Raydium и Swap. Подключение веб-модуля ожидается |
+| Участница 3 | Зона доработки недели 13 — CLMM, комиссии, ребалансировка. Подключение веб-модуля ожидается |
+| Абдрайм Еркежан | Неделя 14 — адаптивный интерфейс, Dashboard, состояния операций, история Devnet, страница администратора и интерфейс модулей, тесты отображения, документация |
 
 ## Все недели проекта
 
@@ -24,53 +33,60 @@
 | 11 | Тестовые токены и собственный пул Raydium CLMM | [Raydium CLMM](https://github.com/Kariyeva/week11-raydium) |
 | 12 | Обмен через Raydium с защитой от проскальзывания | [Swap](https://github.com/Kariyeva/week12-vault) |
 | 13 | Управление позицией, сбор комиссий и ребалансировка | [Транзакции и результаты](README.week13.md) · [Репозиторий](https://github.com/Kariyeva/week13-vault) |
-| 14 | Веб-интерфейс с Phantom, депозит и вывод | [Код приложения](app/) · [Скриншоты](screenshots/) |
+| 14 | Веб-интерфейс с Phantom, депозит и вывод | [Код приложения](app/) · [Скриншоты](app/screenshots/) |
 | 15 | Итоговый проект для Solana Demo Day | [Запуск и демонстрация](#демо-в-devnet) |
 
-## Установка и проверка
+## Архитектура
 
-Из корня проекта:
+- В `app/` Vite загружает JavaScript и CSS. `ui.js` связывает Phantom, формы и обновления, `layout.js` задаёт разметку, `dashboard.js` рассчитывает показатели, `admin.js` проверяет роль и подключает модули.
+- `client.js` использует Anchor 0.31.1, частичный IDL, Solana web3.js и SPL Token. Перед чтением проверяет genesis hash Devnet. Подпись остаётся в Phantom.
+- В `programs/simple_vault/src/` Rust и Anchor реализуют инструкции Vault, Swap и CLMM. В `scripts/` находятся сценарии Raydium, в `tests/` — тесты программы, в `receipts/` — предыдущие результаты.
+
+### Аккаунты демо-Vault
+
+Базовый [mint](https://explorer.solana.com/address/HrABhekXByAgF4hzAtqyEuR2M3a7aZJ3EHuZ9ZeMD28F?cluster=devnet) задан в `app/src/config.json`. Адреса PDA выводятся из Program ID и указанных ниже seeds.
+
+| Аккаунт | Seeds | Кто управляет и что хранится |
+|---|---|---|
+| [VaultState](https://explorer.solana.com/address/C8BDxmPit2BvxedD5uQXmRtDkmfb8kaV6intLP7H6XYM?cluster=devnet) | vault, mint | Программа хранит admin, минимум, счёт комиссии, флаги и итоги |
+| [Vault Token Account](https://explorer.solana.com/address/4W47FZwekwTz47kuRoA9ipFPj2oL44T7adRkwmxvrUDc?cluster=devnet) | vault_tokens, mint | SPL Token, распоряжается VaultState PDA |
+| [Share Mint](https://explorer.solana.com/address/8FB2rBZBfptdGgF4RhWbjUrMU7cfCdvvWJVcLD9XfBpP?cluster=devnet) | share_mint, mint | SPL Token, выпуск разрешён VaultState PDA |
+| UserCard | user_card, VaultState, пользователь | Программа учитывает вклад и shares владельца |
+| Два ATA пользователя | стандартные ATA для базового mint и share mint | SPL Token, подпись пользователя |
+
+Комиссия депозита равна 1% с округлением вниз в минимальных единицах. Программа переводит её на закреплённый счёт. Для пустого Vault количество shares равно чистому вкладу. Затем расчёт равен `чистый вклад × totalShares / totalTokens`. Доля в интерфейсе равна `shares кошелька / totalShares × 100%`. При выводе Token Program через CPI сжигает shares с подписью пользователя (Burn) и переводит `shares × totalTokens / totalShares` от имени PDA (Transfer). Эти действия видны в Inner Instructions.
+
+## Установка на macOS
+
+Установите Git через `xcode-select --install`, если он отсутствует, и Node.js 22 с npm (проверено на 22.18). Для просмотра достаточно браузера. Для операций установите Phantom и включите тестовый режим Solana Devnet.
 
 ```bash
+git clone --branch yerkesha https://github.com/Kariyeva/week14-vault.git
+cd week14-vault
 npm --prefix app ci
 npm --prefix app test
 npm --prefix app run build
-```
-
-Тесты без сети проверяют точность сумм, комиссию, доли, частичный вывод, ограничения и формат инструкции Anchor.
-
-## Демо в Devnet
-
-При необходимости загрузите адрес своего Helius Devnet RPC в текущий сеанс WSL из локального файла. Значение используется на стороне Vite через локальный прокси и не включается в сборку:
-
-```bash
-set -a
-source /home/huawei/projects/solana-week7/.env
-set +a
-```
-
-Из корня проекта сначала проверьте создание демо-vault симуляцией, затем отправьте транзакцию:
-
-```bash
-node app/scripts/demo.cjs setup
-node app/scripts/demo.cjs setup --send
 npm --prefix app run dev
 ```
 
-Откройте http://localhost:5173, переключите Phantom в Solana Devnet и подключите отдельный тестовый кошелёк. Для демо можно пополнить этот адрес существующими тестовыми токенами и Devnet SOL:
+Для существующей копии начните с npm в корне проекта. Откройте [локальное приложение](http://127.0.0.1:5173/). При занятом порте используйте адрес Vite. Повторный деплой и создание Vault не нужны. По умолчанию используется публичный RPC. При ограничениях можно задать переменную окружения `SOLANA_RPC_URL` для HTTPS Helius Devnet перед запуском Vite. Локальный прокси доступен в режиме разработки. Не добавляйте секреты в Git.
 
-```bash
-node app/scripts/demo.cjs fund АДРЕС_PHANTOM
-node app/scripts/demo.cjs fund АДРЕС_PHANTOM --send
-```
+## Демо в Devnet
 
-Нажмите «Обновить», затем «Создать карточку». В пустом vault внесите 10 токенов: ожидается 9.9 shares и комиссия 0.1 токена. Затем выведите 4 shares: ожидается 4 токена и остаток 5.9 shares. После каждого подтверждения интерфейс показывает ссылку на транзакцию в Solana Explorer.
+Предыдущие транзакции демо-Vault из истории Devnet — [депозит 10 токенов](https://explorer.solana.com/tx/5qiZbJi2DRWfH6CTWFLJZ3w6vSStgDsTKT1LBdsmxQGdT8mKETziqHozxen6ExUxBev5iFdSwEcxqcDiqGMtzzMV?cluster=devnet) и [вывод 4 shares](https://explorer.solana.com/tx/YcVtYDUj6k37vNxviiPbT1jN8QQjVRfpkxjjuGNf4FFVHxpfrhhPPqbTRLqYaunYHNvD4hEzkrEPKo4cXGxFjPd?cluster=devnet).
 
-## Проверка в Solana Devnet
+1. Откройте обзор, проверьте сеть, адреса, учтённые токены и shares. История показывает до пяти последних записей по адресу Vault для всех пользователей. Сумма обозначает аргумент инструкции. Для вывода это сжигаемые shares. Если RPC не возвращает подробности или IDL не знает инструкцию, доступна ссылка на транзакцию.
+2. Подключите отдельный тестовый Phantom с Devnet SOL и токенами указанного mint. Если карточки нет, создайте её с подтверждением Phantom. При необходимости владелец тестовых средств может проверить пополнение через `node app/scripts/demo.cjs fund АДРЕС_PHANTOM`. Отправка с флагом `--send` требует доступа к кошельку с тестовыми средствами.
+3. Проверьте отказ для нуля и превышения баланса. Введите допустимую сумму, сверьте комиссию и shares. Отмените запрос Phantom для проверки отказа, затем подтвердите депозит. Дождитесь статуса, проверьте Explorer и изменение балансов.
+4. Откройте «Администратор». Сверьте адрес с VaultState. После интеграции стратегии командный сценарий включает обмен, открытие позиции, сбор комиссий, закрытие и обратный обмен. Сейчас эти операции через веб недоступны.
+5. Выведите часть доступных shares, проверьте Burn и Transfer в Explorer, затем отключите Phantom. Данные обновляются после подтверждения, вручную и каждые 20 секунд.
 
-Через Phantom создана карточка пользователя. После депозита 10 токенов
-начислено 9.9 shares с учётом комиссии 0.1 токена. После вывода 4 shares
-в кошельке осталось 14 токенов и 5.9 shares.
+## Интеграция и ограничения
 
-- [Депозит: начислено 9.9 shares](screenshots/week14-deposit.png)
-- [Вывод подтверждён: осталось 5.9 shares](screenshots/week14-withdraw.png)
+В `app/src/admin.js` импортируйте функцию модуля и назначьте её в `modules.swap` или `modules.clmm`. Сигнатура — `mount(root, {connection, vaultAddress, authorize, refresh})`. Функция синхронно создаёт интерфейс в root и может вернуть функцию очистки. Перед каждой операцией вызовите `const {vault, wallet} = await authorize()`. Это повторно читает Vault и сверяет публичный ключ. После подтверждения вызовите `await refresh()`. При смене роли обработчики снимаются. Контракт проверяет подпись admin через Signer и связь has_one с VaultState в swap.rs и position.rs.
+
+- Демо работает со вторым mint. [Позиция недели 13](README.week13.md) относится к другому Vault. Её диапазон нельзя подставлять в этот интерфейс. Для отображения границ нужен модуль чтения позиции Raydium.
+- При swap_active запрещены депозит и вывод. paused блокирует депозит. Для вывода нужны shares и на ATA, и в карточке. Итоги Vault отражают учёт контракта, рыночная оценка CLMM не рассчитывается.
+- Тесты npm проверяют расчёты, ограничения, IDL и представление данных. Подписи, права реального администратора и полный сценарий Demo Day проверяются отдельно. Перед защитой запланируйте два прогона с командой и резервную видеозапись.
+
+[Пример преподавателя для недели 14](https://github.com/0xnurda/vault-dev/commit/0da0a3b) · [Результаты CPI недели 10](README.week10.md) · [Депозит и операции Raydium недели 13](README.week13.md)
