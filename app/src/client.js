@@ -73,6 +73,7 @@ export async function runAction(wallet, user, kind, amount, onSent) {
   transaction.feePayer = user;
   transaction.recentBlockhash = block.blockhash;
   const signed = await wallet.signTransaction(transaction);
+  if (!wallet.publicKey?.equals(user)) throw Error("Аккаунт Phantom изменился.");
   const signature = await connection.sendRawTransaction(signed.serialize(), {preflightCommitment:'confirmed',skipPreflight:false});
   onSent(signature);
   for (let attempt = 0; attempt < 45; attempt++) {
@@ -86,4 +87,31 @@ export async function runAction(wallet, user, kind, amount, onSent) {
     await new Promise(resolve => setTimeout(resolve, 2000));
   }
   throw Error('Статус пока не подтверждён. Проверьте ссылку в Explorer перед повтором.');
+}
+
+export const programAddress = programId.toBase58();
+
+export async function requireAdmin(wallet) {
+  const state = await getVault();
+  if (!state || !wallet?.publicKey?.equals(state.admin)) {
+    throw Error('Требуется подпись администратора Vault.');
+  }
+  return state;
+}
+
+export async function recentActivity() {
+  await verifyNetwork();
+  const rows = await connection.getSignaturesForAddress(vaultAddress, {limit: 5});
+  if (!rows.length) return [];
+  const transactions = await connection.getParsedTransactions(rows.map(row => row.signature),
+    {commitment:'confirmed', maxSupportedTransactionVersion:0}).catch(() => []);
+  // Batch RPC responses may arrive out of order.
+  const messages = new Map(transactions.filter(Boolean).map(({transaction}) =>
+    [transaction.signatures[0], transaction.message]));
+  return rows.map(row => {
+    const ix = messages.get(row.signature)?.instructions.find(item =>
+      item.programId.equals(programId) && item.accounts?.some(key => key.equals(vaultAddress)));
+    const decoded = ix && program.coder.instruction.decode(ix.data, 'base58');
+    return {...row, operation:decoded?.name, amount:decoded?.data.amount ?? decoded?.data.shares};
+  });
 }
