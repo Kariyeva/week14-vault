@@ -33,6 +33,7 @@ async function showHistory() {
     list.textContent = rows.length ? '' : 'В Devnet пока нет записей.';
     for (const row of rows) {
       const line = document.createElement('div');
+      line.className = row.err ? 'tx-error' : 'tx-success';
       for (const field of activityFields(row)) {
         const value = document.createElement('span');
         value.textContent = field;
