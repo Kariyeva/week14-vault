@@ -85,3 +85,8 @@
         grid-template-columns: 1fr;
     }
 }
+
+.swap-module {
+    margin-top: 0;
+    padding-top: 18px;
+}
