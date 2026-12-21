@@ -61,8 +61,39 @@ async function main() {
     throw new Error("У vault уже есть позиция: " + vault.positionNftMint.toBase58());
   }
 
-  const lower = -120;
-  const upper = 0;
+  // Диапазон и лимиты можно задать из панели CLMM на странице администратора:
+  // TICK_LOWER, TICK_UPPER (тики) и AMOUNT_A_MAX, AMOUNT_B_MAX (минимальные единицы).
+  const envInt = (name, fallback) => {
+    const text = process.env[name];
+    if (text === undefined || text === "") return fallback;
+    if (!/^-?\d+$/.test(text)) throw new Error(name + " должен быть целым числом");
+    return Number(text);
+  };
+  const envAmount = (name, fallback) => {
+    const text = process.env[name];
+    if (text === undefined || text === "") return fallback;
+    if (!/^\d+$/.test(text) || BigInt(text) > 2n ** 64n - 1n) {
+      throw new Error(name + " должен быть целым числом в минимальных единицах");
+    }
+    return BigInt(text);
+  };
+  const lower = envInt("TICK_LOWER", -120);
+  const upper = envInt("TICK_UPPER", 0);
+  const amountAMax = envAmount("AMOUNT_A_MAX", 3_000_000n);
+  const amountBMax = envAmount("AMOUNT_B_MAX", 5_000_000n);
+  const arraySpan = pool.tickSpacing * 60;
+  const arrayStart = tick => Math.floor(tick / arraySpan) * arraySpan;
+  if (lower >= upper || lower % pool.tickSpacing || upper % pool.tickSpacing) {
+    throw new Error("Тики должны идти по возрастанию и делиться на " + pool.tickSpacing);
+  }
+  if (arrayStart(lower) !== arrayStart(position.tickLower) ||
+      arrayStart(upper) !== arrayStart(position.tickUpper)) {
+    throw new Error("Диапазон вне подготовленных массивов тиков " +
+      arrayStart(position.tickLower) + " и " + arrayStart(position.tickUpper));
+  }
+  if (amountAMax === 0n && amountBMax === 0n) {
+    throw new Error("Нужен лимит хотя бы для одного токена");
+  }
   if (state.tickCurrent < lower || state.tickCurrent >= upper) {
     throw new Error("Текущий тик вне выбранного диапазона: " + state.tickCurrent);
   }
@@ -85,8 +116,8 @@ async function main() {
   )[0];
 
   const ix = await program.methods.openPosition(
-    lower, upper, -3600, 0,
-    new anchor.BN(3_000_000), new anchor.BN(5_000_000), true
+    lower, upper, arrayStart(position.tickLower), arrayStart(position.tickUpper),
+    new anchor.BN(amountAMax.toString()), new anchor.BN(amountBMax.toString()), true
   ).accountsStrict({
     admin: admin.publicKey,
     vaultState,
@@ -122,7 +153,8 @@ async function main() {
 
   console.log("Текущий тик:", state.tickCurrent);
   console.log("Диапазон позиции:", lower, "→", upper);
-  console.log("Лимиты: 3 Mint A и 5 Mint B");
+  const units = n => `${n / 1_000_000n}.${String(n % 1_000_000n).padStart(6, "0")}`;
+  console.log("Лимиты:", units(amountAMax), "Mint A и", units(amountBMax), "Mint B");
   const { value } = await connection.simulateTransaction(tx, {
     commitment: "confirmed",
     sigVerify: false,

@@ -1,0 +1,88 @@
+/* Неделя 13 — панель позиции Raydium CLMM. Использует переменные из styles.css. */
+.clmm { display: grid; gap: var(--gap); margin-top: 6px }
+.clmm h3 { margin: 0 0 12px; font-size: 16px; font-weight: 600 }
+
+.clmm-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--pill);
+  background: var(--surface);
+  font-size: var(--small);
+  font-weight: 550;
+}
+.clmm-status::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex: none;
+}
+.clmm-status[data-state="inside"] { color: var(--success) }
+.clmm-status[data-state="inside"]::before { background: var(--success); box-shadow: 0 0 0 4px rgb(74 222 128 / 18%) }
+.clmm-status:is([data-state="below"], [data-state="above"]) { color: #fbbf24 }
+.clmm-status:is([data-state="below"], [data-state="above"])::before { background: #fbbf24 }
+.clmm-status[data-state="error"] { color: var(--error) }
+.clmm-status[data-state="error"]::before { background: var(--error) }
+
+.clmm-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.clmm-grid div {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.clmm-grid span, .clmm-nft, .clmm-identity { color: var(--muted); font-size: 13px }
+.clmm-grid strong { font-size: 15px; font-weight: 600 }
+.clmm-nft span { color: var(--text) }
+
+.clmm-open {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+.clmm-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px }
+.clmm-fields label { display: grid; gap: 6px; color: var(--muted); font-size: 13px }
+.clmm-fields input {
+  min-height: var(--button-height);
+  padding: 0 14px;
+  color: var(--text);
+  background: var(--surface);
+  border-color: var(--line);
+  border-radius: 14px;
+}
+.clmm-fields input:focus { border-color: var(--accent); outline: none }
+.clmm-open small { color: var(--muted) }
+.clmm-open small.error { color: var(--error) }
+.clmm-open > button { justify-self: start }
+
+.clmm-actions { display: flex; flex-wrap: wrap; gap: 10px }
+
+#admin .pair:has(#clmm) { grid-template-columns: minmax(0,1fr) }
+#admin .clmm p { margin: 0 }
+#admin .clmm label { margin: 0 }
+.clmm-identity, .clmm-result { display: grid; gap: 6px }
+.clmm-identity span { color: var(--text) }
+.clmm-result { font-size: var(--small); color: var(--light) }
+.clmm-fields input { font-size: 17px; margin: 0 }
+.clmm-open small { padding: 0 }
+.clmm > *, .clmm-grid div, .clmm-fields label { min-width: 0 }
+@media (min-width: 900px) {
+  .clmm-grid { grid-template-columns: repeat(4,minmax(0,1fr)) }
+  .clmm-fields { grid-template-columns: repeat(4,minmax(0,1fr)) }
+}
+
+@media (max-width: 640px) {
+  .clmm-grid, .clmm-fields { grid-template-columns: 1fr }
+  .clmm-actions button { flex: 1 1 100% }
+}
