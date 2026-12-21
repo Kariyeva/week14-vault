@@ -40,7 +40,7 @@
   border-radius: 16px;
   background: var(--surface);
 }
-.clmm-grid span, .clmm-nft, .clmm-command p { color: var(--muted); font-size: 13px }
+.clmm-grid span, .clmm-nft, .clmm-identity { color: var(--muted); font-size: 13px }
 .clmm-grid strong { font-size: 15px; font-weight: 600 }
 .clmm-nft span { color: var(--text) }
 
@@ -68,25 +68,19 @@
 
 .clmm-actions { display: flex; flex-wrap: wrap; gap: 10px }
 
-.clmm-command {
-  display: grid;
-  gap: 10px;
-  padding: 14px;
-  border-radius: 16px;
-  background: var(--surface);
-  border: 1px dashed var(--accent);
+#admin .pair:has(#clmm) { grid-template-columns: minmax(0,1fr) }
+#admin .clmm p { margin: 0 }
+#admin .clmm label { margin: 0 }
+.clmm-identity, .clmm-result { display: grid; gap: 6px }
+.clmm-identity span { color: var(--text) }
+.clmm-result { font-size: var(--small); color: var(--light) }
+.clmm-fields input { font-size: 17px; margin: 0 }
+.clmm-open small { padding: 0 }
+.clmm > *, .clmm-grid div, .clmm-fields label { min-width: 0 }
+@media (min-width: 900px) {
+  .clmm-grid { grid-template-columns: repeat(4,minmax(0,1fr)) }
+  .clmm-fields { grid-template-columns: repeat(4,minmax(0,1fr)) }
 }
-.clmm-command code {
-  display: block;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--bg);
-  font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
-  white-space: pre-wrap;
-  word-break: break-all;
-  user-select: all;
-}
-.clmm-command button { justify-self: start }
 
 @media (max-width: 640px) {
   .clmm-grid, .clmm-fields { grid-template-columns: 1fr }

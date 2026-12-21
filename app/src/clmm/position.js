@@ -1,7 +1,4 @@
 // Неделя 13 — позиция Raydium CLMM: состояние, ценовой диапазон, комиссии.
-// Модуль подключается в слот `clmm` страницы администратора (admin.js):
-//   import {mountPosition} from './clmm/position.js';
-//   const modules = {swap:null, clmm:mountPosition};
 import poolConfig from '../../../config/raydium-pool.json' with { type: 'json' };
 import positionConfig from '../../../config/raydium-position.json' with { type: 'json' };
 
@@ -83,7 +80,9 @@ export function selectRange(lowerText, upperText, options = {}) {
   const high = parsePrice(upperText);
   if (low >= high) throw Error('Нижняя цена должна быть меньше верхней.');
   const tickLower = Math.floor(priceToTick(low) / spacing) * spacing + 0;
-  const tickUpper = Math.ceil(priceToTick(high) / spacing) * spacing + 0;
+  // priceToTick normally floors. An upper price just above an aligned tick must round up.
+  const upper = priceToTick(high);
+  const tickUpper = Math.ceil((upper + (high > Number(formatPrice(tickToPrice(upper))) ? 1 : 0)) / spacing) * spacing + 0;
   if (tickLower >= tickUpper) throw Error('Диапазон слишком узкий для шага пула.');
   if (tickArrayStart(tickLower, spacing) !== arrays.lower ||
       tickArrayStart(tickUpper, spacing) !== arrays.upper) {
@@ -148,8 +147,7 @@ export function sqrtPriceToPrice(sqrtPriceX64, decimalsA, decimalsB) {
   return sqrt * sqrt * decimalShift(decimalsA, decimalsB);
 }
 
-// Операции подписывает ключ администратора в проверенных скриптах недели 13.
-// Без флага --send скрипт только симулирует транзакцию.
+// Сохранено для совместимости со скриптами Асии. Панель работает через Phantom.
 const RPC = 'SOLANA_RPC_URL=<Helius Devnet RPC>';
 export function positionCommand(kind, params = {}) {
   if (kind === 'open') {
@@ -164,18 +162,34 @@ export function positionCommand(kind, params = {}) {
   throw Error('Неизвестная операция позиции.');
 }
 
+export function suggestedRange(tick) {
+  const step = POOL.spacing;
+  const center = Math.floor(tick / step) * step;
+  const lower = Math.min(-step, Math.max(ARRAYS.lower, center - step));
+  const upper = Math.max(0, Math.min(ARRAYS.upper + step * (TICKS_PER_ARRAY - 1), center + 2 * step));
+  if (rangeStatus(tick,lower,upper) !== 'inside') throw Error('Цена вне подготовленных массивов тиков.');
+  return [lower, upper].map(t => formatPrice(tickToPrice(t)));
+}
+
 const field = (id, label) => `<div><span>${label}</span><strong data-clmm="${id}">—</strong></div>`;
 const panel = `
   <div class="clmm">
+    <div class="clmm-identity">
+      <div>Vault недели 13 · Mint A <a target="_blank" rel="noopener" data-clmm="vault"></a></div>
+      <div>Администратор <span data-clmm="admin">—</span></div>
+      <div data-clmm="access"></div>
+    </div>
     <p class="clmm-status" data-clmm="status" data-state="unknown">${STATUS_TEXT.unknown}</p>
     <div class="clmm-grid">
       ${field('range','Диапазон цен')}${field('price','Текущая цена')}
       ${field('ticks','Тики: текущий / диапазон')}${field('liquidity','Ликвидность')}
-      ${field('owed','Начислено к сбору (A / B)')}${field('collected','Собрано в Vault (A / B)')}
+      ${field('owed','Учтено в позиции (A / B)')}${field('collected','Собрано в Vault (A / B)')}
+      ${field('balances','Доступно в Vault (A / B)')}
     </div>
     <p class="clmm-nft">NFT позиции <span data-clmm="nft">—</span></p>
     <form class="clmm-open" data-clmm="form" novalidate>
-      <h3>Открыть позицию</h3>
+      <h3 data-clmm="heading">Открыть позицию</h3>
+      <button class="secondary" type="button" data-clmm="suggest">Диапазон вокруг текущей цены</button>
       <div class="clmm-fields">
         <label>Нижняя цена<input name="lower" inputmode="decimal" value="${formatPrice(tickToPrice(positionConfig.tickLower))}" autocomplete="off"></label>
         <label>Верхняя цена<input name="upper" inputmode="decimal" value="${formatPrice(tickToPrice(positionConfig.tickUpper))}" autocomplete="off"></label>
@@ -183,17 +197,16 @@ const panel = `
         <label>Максимум Mint B<input name="amountB" inputmode="decimal" placeholder="0.00" value="5" autocomplete="off"></label>
       </div>
       <small data-clmm="hint"></small>
-      <button data-clmm="open">Подготовить открытие</button>
+      <button data-clmm="open">Открыть в Phantom</button>
     </form>
     <div class="clmm-actions">
       <button type="button" class="secondary" data-clmm="collect">Собрать комиссии</button>
       <button type="button" class="secondary" data-clmm="close">Закрыть позицию</button>
       <button type="button" class="secondary" data-clmm="reload">Обновить позицию</button>
     </div>
-    <div class="clmm-command" data-clmm="output" hidden>
-      <p data-clmm="note"></p>
-      <code data-clmm="command"></code>
-      <button type="button" class="secondary" data-clmm="copy">Скопировать команду</button>
+    <div class="clmm-result" role="status">
+      <span data-clmm="note"></span>
+      <a data-clmm="tx" target="_blank" rel="noopener" hidden>Транзакция в Explorer ↗</a>
     </div>
   </div>`;
 
@@ -203,7 +216,17 @@ export function mountPosition(root, ctx) {
   const el = name => root.querySelector(`[data-clmm="${name}"]`);
   let state = {position:null, pool:null, vault:null};
   let alive = true;
-  let version = 0;
+  let busy = false;
+  let loading = false;
+  const explorer = (kind, id) => 'https://explorer.solana.com/' + kind + '/' + id + '?cluster=devnet';
+  el('vault').href = explorer('address',ctx.vaultAddress);
+  el('vault').textContent = ctx.vaultAddress.toBase58();
+  const hasAccess = () => {
+    const wallet = ctx.getWallet();
+    return Boolean(state.vault && wallet?.isPhantom && wallet.publicKey?.equals(state.vault.admin));
+  };
+  const message = e => e?.code === 4001 || /user rejected/i.test(e?.message)
+    ? 'Запрос отменён в Phantom.' : String(e?.message ?? e).replace(/https?:\/\/\S+/g, '[RPC]');
 
   const show = (id, value) => {el(id).textContent = value;};
 
@@ -214,15 +237,22 @@ export function mountPosition(root, ctx) {
       const range = selectRange(form.lower.value, form.upper.value);
       const amountA = parseTokenAmount(form.amountA.value, POOL.decimalsA);
       const amountB = parseTokenAmount(form.amountB.value, POOL.decimalsB);
-      if (!amountA && !amountB) throw Error('Укажите лимит хотя бы для одного токена.');
+      if (!amountA) throw Error('Укажите лимит Mint A для расчёта ликвидности.');
+      if (state.vault?.paused) throw Error('Vault на паузе. Открытие недоступно.');
+      if (!state.position && state.balances && (amountA > state.balances[0] || amountB > state.balances[1]))
+        throw Error('Лимиты превышают баланс Vault.');
       let hint = 'Тики ' + range.tickLower + ' → ' + range.tickUpper + ' · цена ' +
         formatPrice(range.priceLower) + ' – ' + formatPrice(range.priceUpper);
       const now = state.pool?.tickCurrent;
       if (now != null && rangeStatus(now, range.tickLower, range.tickUpper) !== 'inside') {
-        throw Error('Текущая цена вне выбранного диапазона — скрипт откроет позицию только вокруг текущей цены.');
+        throw Error('Текущая цена вне выбранного диапазона.');
       }
-      if (state.position) hint = 'Сначала закройте текущую позицию. ' + hint;
-      else ready = true;
+      if (state.position) {
+        if (state.position.tickLower === range.tickLower && state.position.tickUpper === range.tickUpper)
+          throw Error('Для ребалансировки измените диапазон.');
+        hint += '. Закрытие и открытие выполняются вместе. Допуск при закрытии 1%.';
+      }
+      ready = hasAccess() && !busy && !loading;
       show('hint', hint);
       el('hint').classList.remove('error');
       return ready ? {...range, amountA, amountB} : null;
@@ -251,60 +281,93 @@ export function mountPosition(root, ctx) {
       formatUnits(position.feesOwedB, POOL.decimalsB) : '—');
     show('collected', vault ? formatUnits(vault.feesCollectedA?.toString(), POOL.decimalsA) + ' / ' +
       formatUnits(vault.feesCollectedB?.toString(), POOL.decimalsB) : '—');
-    show('nft', position ? state.nft : 'нет');
-    el('collect').disabled = el('close').disabled = !position;
+    show('nft', position ? state.nft : vault ? 'нет' : '—');
+    show('admin', vault?.admin.toBase58() ?? '—');
+    show('balances', state.balances?.map(v => formatUnits(v)).join(' / ') ?? '—');
+    show('heading', position ? 'Ребалансировка позиции' : 'Открыть позицию');
+    show('open', position ? 'Ребалансировать в Phantom' : 'Открыть в Phantom');
+    updateAccess();
+  }
+
+  function updateAccess() {
+    const allowed = hasAccess();
+    show('access', !state.vault ? 'Действия недоступны' : allowed ?
+      'Администратор CLMM' : 'Только просмотр. Подключите Phantom администратора CLMM.');
+    el('collect').disabled = el('close').disabled = !allowed || !state.position || busy || loading;
+    el('reload').disabled = busy || loading;
+    el('suggest').disabled = busy || loading || !state.pool;
+    for (const field of el('form').querySelectorAll('input')) field.disabled = busy;
     preview();
   }
 
-  async function load() {
-    const id = ++version;
-    el('reload').disabled = true;
+  async function load(minContextSlot) {
+    if (!alive || loading) return;
+    loading = true;
+    updateAccess();
+    let failure;
     try {
-      const {PublicKey} = await import('@solana/web3.js');
-      const {vault} = await ctx.authorize();
-      const clmm = new PublicKey(POOL.program);
-      const poolInfo = await ctx.connection.getAccountInfo(new PublicKey(POOL.id), 'confirmed');
-      if (!poolInfo || !poolInfo.owner.equals(clmm)) throw Error('Пул Raydium не найден в Devnet.');
-      const pool = decodePool(poolInfo.data);
-      let position = null;
-      let nft = null;
-      if (!vault.positionNftMint.equals(PublicKey.default)) {
-        nft = vault.positionNftMint.toBase58();
-        const address = PublicKey.findProgramAddressSync(
-          [new TextEncoder().encode('position'), vault.positionNftMint.toBytes()], clmm)[0];
-        const info = await ctx.connection.getAccountInfo(address, 'confirmed');
-        if (!info || !info.owner.equals(clmm)) throw Error('Аккаунт позиции Raydium не найден.');
-        position = decodePosition(info.data);
-        if (!new PublicKey(position.poolId).equals(new PublicKey(POOL.id))) {
-          throw Error('Позиция Vault относится к другому пулу.');
+      state = await ctx.readPosition(ctx.connection, minContextSlot);
+    } catch (e) {
+      state = {};
+      failure = message(e);
+    } finally {
+      loading = false;
+      if (alive) {
+        render();
+        if (failure) {
+          show('status', 'Ошибка чтения позиции. ' + failure);
+          el('status').dataset.state = 'error';
         }
       }
-      if (!alive || id !== version) return;
-      state = {vault, pool, position, nft};
-      render();
-    } catch (e) {
-      if (alive && id === version) {
-        show('status', 'Ошибка чтения позиции: ' + (e?.message ?? e));
-        el('status').dataset.state = 'error';
-      }
-    } finally {
-      if (alive && id === version) el('reload').disabled = false;
     }
   }
 
-  function present(kind, params) {
+  const actions = {
+    collect:'Собрать комиссии', close:'Закрыть позицию', open:'Открыть позицию',
+    rebalance:'Закрыть позицию и открыть новую в одной транзакции'
+  };
+  function note(text, tone = '') {
+    show('note', text);
+    el('note').className = tone;
+  }
+  async function submit(kind, params) {
+    if (!alive || busy || loading || !hasAccess()) return;
+    busy = true;
+    updateAccess();
+    el('tx').hidden = true;
+    note('Симуляция в Devnet…');
+    const pair = values => values.map(v => formatUnits(v)).join(' / ');
+    function approve(plan, gains) {
+      const lines = [actions[kind] + '?', 'Devnet · Vault ' + ctx.vaultAddress];
+      if (plan.minima) lines.push('Минимум A / B без комиссий при закрытии (допуск 1%) — ' + pair(plan.minima));
+      if (kind === 'collect') lines.push('Ожидаемые комиссии A / B — ' + pair(gains));
+      if (params) lines.push('Новые тики ' + params.tickLower + ' → ' + params.tickUpper,
+        'Максимум A / B — ' + pair([params.amountA,params.amountB]));
+      lines.push('Остаток A / B по симуляции — ' + pair(plan.result.balances));
+      if (location.hash !== '#admin' || !confirm(lines.join('\n'))) return false;
+      note('Подтвердите транзакцию в Phantom.');
+      return true;
+    }
+    let confirmation;
     try {
-      const notes = {
-        open: 'Откроет позицию Vault в выбранном диапазоне.',
-        collect: 'Заберёт начисленные комиссии в Vault, ликвидность останется в пуле.',
-        close: 'Выведет всю ликвидность и комиссии в Vault и сожжёт NFT позиции.'
-      };
-      show('command', positionCommand(kind, params));
-      show('note', notes[kind] + ' Команда запускает симуляцию; для отправки добавьте --send. ' +
-        'Подпись — ключ администратора (~/.config/solana/id.json).');
-      el('output').hidden = false;
+      confirmation = await ctx.runOperation(ctx,state,kind,params,approve,signature => {
+        el('tx').href = explorer('tx',signature);
+        el('tx').hidden = false;
+        note('Отправлено. Ждём подтверждения Devnet…');
+      });
+      note('Транзакция подтверждена. Обновляем позицию…','success');
     } catch (e) {
-      show('hint', e.message);
+      note(message(e) + (el('tx').hidden ? '' : ' Проверьте статус в Explorer перед повтором.'),'error');
+    } finally {
+      await load(confirmation?.slot);
+      if (confirmation) {
+        const updated = state.vault?.positionNftMint.equals(confirmation.expected);
+        note(updated ? 'Операция подтверждена. Позиция обновлена.' :
+          'Подтверждено. Проверьте NFT в Explorer и обновите позицию.', updated ? 'success' : '');
+        try { await ctx.refresh(); } catch { /* Dashboard reports its own RPC errors. */ }
+      }
+      busy = false;
+      if (alive) updateAccess();
     }
   }
 
@@ -312,27 +375,35 @@ export function mountPosition(root, ctx) {
   el('form').addEventListener('submit', event => {
     event.preventDefault();
     const params = preview();
-    if (params) present('open', params);
+    if (params) void submit(state.position ? 'rebalance' : 'open', params);
   });
-  el('collect').onclick = () => present('collect');
-  el('close').onclick = () => {
-    if (confirm('Закрыть позицию Vault? Вся ликвидность вернётся в Vault.')) present('close');
-  };
-  el('reload').onclick = () => void load();
-  el('copy').onclick = async () => {
+  el('suggest').onclick = () => {
     try {
-      await navigator.clipboard.writeText(el('command').textContent);
-      el('copy').textContent = 'Скопировано';
-    } catch {
-      el('copy').textContent = 'Выделите команду вручную';
-    }
-    setTimeout(() => {if (alive) el('copy').textContent = 'Скопировать команду';}, 2000);
+      const form = el('form');
+      [form.lower.value, form.upper.value] = suggestedRange(state.pool.tickCurrent);
+      preview();
+    } catch (e) { note(message(e),'error'); }
   };
-
+  el('collect').onclick = () => void submit('collect');
+  el('close').onclick = () => void submit('close');
+  const reload = () => {
+    if (!busy && !document.hidden && location.hash === '#admin') void load();
+  };
+  el('reload').onclick = reload;
+  window.addEventListener('hashchange',reload);
+  const refresh = document.getElementById('refresh');
+  refresh.addEventListener('click',reload);
   render();
-  void load();
-  const timer = setInterval(() => {if (!document.hidden) void load();}, 30000);
-  return () => {alive = false; clearInterval(timer);};
+  reload();
+  const timer = setInterval(reload,30000);
+  const dispose = () => {
+    alive = false;
+    clearInterval(timer);
+    window.removeEventListener('hashchange',reload);
+    refresh.removeEventListener('click',reload);
+  };
+  dispose.updateAccess = updateAccess;
+  return dispose;
 }
 
 export default mountPosition;
