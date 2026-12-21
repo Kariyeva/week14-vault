@@ -85,15 +85,18 @@ async function main() {
 
   const { AccountLayout } = require("@solana/spl-token");
   const before = await readPosition();
-  if (positionNftMint.toBase58() !== "EYkZ9U1H8Wjp6NbsUjKQe1iwySdcoQwuVcA3rdtDv1RN" ||
-      before.tickLower !== -60 || before.tickUpper !== 60 ||
-      before.liquidity.toString() !== "863302400" ||
-      state.tickCurrent >= before.tickLower) {
-    throw new Error("Старая позиция или цена изменилась. Закрытие остановлено.");
+  if (before.liquidity.isZero()) {
+    throw new Error("У позиции нет ликвидности. Закрытие остановлено.");
   }
   if (mintA.decimals !== 6 || mintB.decimals !== 6) {
     throw new Error("Ожидалось по 6 знаков после запятой.");
   }
+  // Допуск проскальзывания при выводе ликвидности, в базисных пунктах (100 = 1%).
+  const slippageText = process.env.SLIPPAGE_BPS ?? "100";
+  if (!/^\d+$/.test(slippageText) || Number(slippageText) >= 10000) {
+    throw new Error("SLIPPAGE_BPS должен быть целым числом от 0 до 9999");
+  }
+  const slippageBps = BigInt(slippageText);
 
   const tokenAccounts = [vault.vaultTokenAccount, strategy.secondAccount];
   const balances = () => Promise.all(tokenAccounts.map(async key =>
@@ -102,64 +105,76 @@ async function main() {
   const format = n => `${n / 1_000_000n}.${String(n % 1_000_000n).padStart(6, "0")}`;
   const first = await balances();
 
-  const ix = await program.methods.closePosition(
-    new anchor.BN(5_000_000), new anchor.BN(0)
-  ).accountsStrict({
-    admin: admin.publicKey,
-    vaultState,
-    swapStrategy,
-    vaultTokenAccount: vault.vaultTokenAccount,
-    vaultTokenAccountB: strategy.secondAccount,
-    poolState,
-    positionNftMint,
-    positionNftAccount,
-    personalPosition,
-    tokenVault0: state.vaultA,
-    tokenVault1: state.vaultB,
-    tickArrayLower: new PublicKey(position.tickArrayLower),
-    tickArrayUpper: new PublicKey(position.tickArrayUpper),
-    vault0Mint: state.mintA,
-    vault1Mint: state.mintB,
-    clmmProgram,
-    tokenProgram: TOKEN_PROGRAM_ID,
-    tokenProgram2022: TOKEN_2022_PROGRAM_ID,
-    memoProgram: new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"),
-    systemProgram: SystemProgram.programId,
-  }).instruction();
+  async function build(minA, minB) {
+    const ix = await program.methods.closePosition(
+      new anchor.BN(minA.toString()), new anchor.BN(minB.toString())
+    ).accountsStrict({
+      admin: admin.publicKey,
+      vaultState,
+      swapStrategy,
+      vaultTokenAccount: vault.vaultTokenAccount,
+      vaultTokenAccountB: strategy.secondAccount,
+      poolState,
+      positionNftMint,
+      positionNftAccount,
+      personalPosition,
+      tokenVault0: state.vaultA,
+      tokenVault1: state.vaultB,
+      tickArrayLower: new PublicKey(position.tickArrayLower),
+      tickArrayUpper: new PublicKey(position.tickArrayUpper),
+      vault0Mint: state.mintA,
+      vault1Mint: state.mintB,
+      clmmProgram,
+      tokenProgram: TOKEN_PROGRAM_ID,
+      tokenProgram2022: TOKEN_2022_PROGRAM_ID,
+      memoProgram: new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"),
+      systemProgram: SystemProgram.programId,
+    }).instruction();
+    const latest = await connection.getLatestBlockhash("confirmed");
+    const tx = new VersionedTransaction(new TransactionMessage({
+      payerKey: admin.publicKey,
+      recentBlockhash: latest.blockhash,
+      instructions: [
+        ComputeBudgetProgram.setComputeUnitLimit({ units: 600000 }), ix,
+      ],
+    }).compileToV0Message());
+    return { tx, latest };
+  }
 
-  const latest = await connection.getLatestBlockhash("confirmed");
-  const tx = new VersionedTransaction(new TransactionMessage({
-    payerKey: admin.publicKey,
-    recentBlockhash: latest.blockhash,
-    instructions: [
-      ComputeBudgetProgram.setComputeUnitLimit({ units: 600000 }), ix,
-    ],
-  }).compileToV0Message());
+  async function simulate(tx) {
+    const { value } = await connection.simulateTransaction(tx, {
+      commitment: "confirmed",
+      sigVerify: false,
+      accounts: { encoding: "base64", addresses: tokenAccounts.map(key => key.toBase58()) },
+    });
+    if (value.err) {
+      console.log((value.logs ?? []).join("\n"));
+      throw new Error("Симуляция отклонена: " + JSON.stringify(value.err));
+    }
+    const simulated = value.accounts ?? [];
+    if (simulated.length !== 2 || simulated.some(account => !account)) {
+      throw new Error("Симуляция не вернула балансы хранилищ.");
+    }
+    return simulated.map((account, i) =>
+      AccountLayout.decode(Buffer.from(account.data[0], "base64")).amount - first[i]
+    );
+  }
 
   console.log("Закрываем позицию:", personalPosition.toBase58());
-  console.log("Текущий тик:", state.tickCurrent, "| Старый диапазон: −60 → 60");
-  const { value } = await connection.simulateTransaction(tx, {
-    commitment: "confirmed",
-    sigVerify: false,
-    accounts: { encoding: "base64", addresses: tokenAccounts.map(key => key.toBase58()) },
-  });
-  if (value.err) {
-    console.log((value.logs ?? []).join("\n"));
-    throw new Error("Симуляция отклонена: " + JSON.stringify(value.err));
-  }
-
-  const simulated = value.accounts ?? [];
-  if (simulated.length !== 2 || simulated.some(account => !account)) {
-    throw new Error("Симуляция не вернула балансы хранилищ.");
-  }
-  const [gainA, gainB] = simulated.map((account, i) =>
-    AccountLayout.decode(Buffer.from(account.data[0], "base64")).amount - first[i]
-  );
-  if (gainA < 5_000_000n || gainB < 0n) {
+  console.log("Текущий тик:", state.tickCurrent, "| Диапазон позиции:",
+    before.tickLower, "→", before.tickUpper);
+  const [gainA, gainB] = await simulate((await build(0n, 0n)).tx);
+  if (gainA < 0n || gainB < 0n || (gainA === 0n && gainB === 0n)) {
     throw new Error("Симуляция показала неожиданные поступления. Закрытие остановлено.");
   }
+  const minA = gainA * (10000n - slippageBps) / 10000n;
+  const minB = gainB * (10000n - slippageBps) / 10000n;
+  const { tx, latest } = await build(minA, minB);
+  await simulate(tx);
   console.log("Ожидаемое поступление в vault:", format(gainA), "Mint A и",
     format(gainB), "Mint B");
+  console.log("Минимум с учётом допуска", Number(slippageBps) / 100 + "%:",
+    format(minA), "Mint A и", format(minB), "Mint B");
   console.log("Симуляция закрытия успешна.");
 
   if (!process.argv.includes("--send")) {
@@ -186,7 +201,7 @@ async function main() {
   ]);
   const [a, b] = last.map((n, i) => n - first[i]);
   if (!updated.positionNftMint.equals(PublicKey.default) || oldAccount ||
-      a < 5_000_000n || b < 0n) {
+      a < minA || b < minB) {
     throw new Error("Транзакция подтверждена, но результаты закрытия нужно проверить.");
   }
   console.log("Старая позиция закрыта. Привязка NFT в vault очищена.");

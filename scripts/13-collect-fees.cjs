@@ -85,12 +85,12 @@ async function main() {
 
   const { AccountLayout } = require("@solana/spl-token");
   const before = await readPosition();
-  if (before.liquidity.toString() !== "863302400") {
-    throw new Error("Ликвидность позиции отличается от ожидаемой.");
+  if (before.liquidity.isZero()) {
+    throw new Error("У позиции нет ликвидности — комиссии не начисляются.");
   }
-  if (!vault.feesCollectedA.isZero() || !vault.feesCollectedB.isZero()) {
-    throw new Error("Vault уже учитывает собранные комиссии. Повторная отправка остановлена.");
-  }
+  // Сбор можно повторять: проверяем прирост счётчиков, а не их абсолютное значение.
+  const countedA = BigInt(vault.feesCollectedA.toString());
+  const countedB = BigInt(vault.feesCollectedB.toString());
   if (mintA.decimals !== 6 || mintB.decimals !== 6) {
     throw new Error("У токенов пула ожидалось по 6 знаков после запятой.");
   }
@@ -181,13 +181,15 @@ async function main() {
   ]);
   const [a, b] = last.map((n, i) => n - first[i]);
   if (a < 0n || b < 0n || (a === 0n && b === 0n) ||
-      a.toString() !== updated.feesCollectedA.toString() ||
-      b.toString() !== updated.feesCollectedB.toString() ||
+      countedA + a !== BigInt(updated.feesCollectedA.toString()) ||
+      countedB + b !== BigInt(updated.feesCollectedB.toString()) ||
       !after.liquidity.eq(before.liquidity)) {
     throw new Error("Транзакция подтверждена, но результаты нужно проверить.");
   }
   console.log("Комиссии собраны:", format(a), "Mint A и", format(b), "Mint B");
   console.log("Счётчики комиссий совпали с поступлениями в vault.");
+  console.log("Всего собрано в vault:", format(countedA + a), "Mint A и",
+    format(countedB + b), "Mint B");
   console.log("Ликвидность не изменилась:", after.liquidity.toString());
 }
 
