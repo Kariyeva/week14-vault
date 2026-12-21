@@ -7,6 +7,83 @@
   },
   "instructions": [
     {
+      "name": "swap_tokens",
+      "discriminator": [
+        201,
+        226,
+        234,
+        16,
+        70,
+        155,
+        131,
+        206
+      ],
+      "accounts": [
+        {
+          "name": "vault_state",
+          "writable": true
+        },
+        {
+          "name": "swap_strategy"
+        },
+        {
+          "name": "vault_token_account",
+          "writable": true
+        },
+        {
+          "name": "second_token_account",
+          "writable": true
+        },
+        {
+          "name": "pool_state",
+          "writable": true
+        },
+        {
+          "name": "amm_config"
+        },
+        {
+          "name": "pool_vault_a",
+          "writable": true
+        },
+        {
+          "name": "pool_vault_b",
+          "writable": true
+        },
+        {
+          "name": "observation_state",
+          "writable": true
+        },
+        {
+          "name": "tick_array",
+          "writable": true
+        },
+        {
+          "name": "admin",
+          "signer": true
+        },
+        {
+          "name": "clmm_program"
+        },
+        {
+          "name": "token_program"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount_in",
+          "type": "u64"
+        },
+        {
+          "name": "minimum_out",
+          "type": "u64"
+        },
+        {
+          "name": "to_second",
+          "type": "bool"
+        }
+      ]
+    },
+    {
       "name": "initialize_vault",
       "discriminator": [
         48,
@@ -221,6 +298,19 @@
         202,
         10
       ]
+    },
+    {
+      "name": "SwapStrategy",
+      "discriminator": [
+        217,
+        219,
+        5,
+        248,
+        152,
+        107,
+        38,
+        52
+      ]
     }
   ],
   "types": [
@@ -308,6 +398,34 @@
           {
             "name": "shares",
             "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SwapStrategy",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "pool",
+            "type": "pubkey"
+          },
+          {
+            "name": "second_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "second_account",
+            "type": "pubkey"
           },
           {
             "name": "bump",

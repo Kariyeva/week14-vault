@@ -90,3 +90,28 @@
     margin-top: 0;
     padding-top: 18px;
 }
+
+.swap-details {
+    display: grid;
+    gap: 6px;
+    font-size: var(--small, 14px);
+    overflow-wrap: anywhere;
+}
+
+.swap-details [data-access] {
+    color: var(--light, #d8ccff);
+}
+
+.swap-form, .swap-form label, .swap-result {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.swap-result { flex-wrap: wrap }
+
+/* Only the separate week 12 page has this navigation. */
+#app:has(.swap-nav) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.swap-module > *, .swap-pool > div { min-width: 0 }

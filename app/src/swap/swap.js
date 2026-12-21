@@ -1,10 +1,28 @@
+import BN from "bn.js";
+import { Buffer } from "buffer";
+import { PublicKey, ComputeBudgetProgram, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
+import { Program } from "@coral-xyz/anchor";
+import { TOKEN_PROGRAM_ID, unpackMint, unpackAccount } from "@solana/spl-token";
 import poolConfig from "../../../config/raydium-pool.json" with { type: "json" };
 import config from "../config.json" with { type: "json" };
 import idl from "../idl.json" with { type: "json" };
 
 
+const pda = (seed, key) => PublicKey.findProgramAddressSync(
+    [Buffer.from(seed), key.toBuffer()], new PublicKey(config.program)
+)[0];
+
+// Swap uses the Mint A strategy, independently of the Mint B deposit demo.
+const mintAKey = new PublicKey(poolConfig.mintA);
+export const swapVault = pda("vault", mintAKey);
+
+function isForward(direction) {
+    if (!["a-to-b", "b-to-a"].includes(direction)) throw new Error("Неверное направление");
+    return direction === "a-to-b";
+}
+
 export function toUnits(value, decimals) {
-    const text = String(value).trim();
+    const text = String(value).trim().replace(",", ".");
 
     if (!/^\d+(\.\d+)?$/.test(text)) {
         throw new Error("Введите корректное число");
@@ -48,6 +66,7 @@ export function parseSlippage(value) {
 }
 
 export function getMinimumOut(expectedOut, slippageBps) {
+    if (slippageBps < 0n || slippageBps >= 10000n) throw new Error("Недопустимый slippage");
     const minimumOut =
         expectedOut * (10000n - slippageBps) / 10000n;
 
@@ -58,19 +77,21 @@ export function getMinimumOut(expectedOut, slippageBps) {
     return minimumOut;
 }
 
-async function readPool(connection) {
-    const { PublicKey } = await import("@solana/web3.js");
-    const { getMint } = await import("@solana/spl-token");
-    const sdk = await import("@raydium-io/raydium-sdk-v2");
+export async function readPool(connection, minContextSlot) {
+    const sdk = await import("./raydium.js");
 
-    if (await connection.getGenesisHash() !== config.genesis) {
+    if (idl.address !== config.program || poolConfig.network !== "devnet" ||
+        await connection.getGenesisHash() !== config.genesis) {
         throw new Error("Разрешена только сеть Devnet");
     }
 
     const address = new PublicKey(poolConfig.poolId);
     const programId = new PublicKey(poolConfig.programId);
 
-    const account = await connection.getAccountInfo(address);
+    const [account, rawA, rawB, feeAccount] = await connection.getMultipleAccountsInfo(
+        [address, mintAKey, new PublicKey(poolConfig.mintB), new PublicKey(poolConfig.configId)],
+        { commitment:"confirmed", minContextSlot }
+    );
 
     if (!account || !account.owner.equals(programId)) {
         throw new Error("Пул не найден");
@@ -78,11 +99,20 @@ async function readPool(connection) {
 
     const pool = sdk.PoolInfoLayout.decode(account.data);
 
-    const [mintA, mintB, feeAccount] = await Promise.all([
-        getMint(connection, pool.mintA),
-        getMint(connection, pool.mintB),
-        connection.getAccountInfo(pool.configId)
-    ]);
+    if (!pool.mintA.equals(mintAKey) || pool.mintB.toBase58() !== poolConfig.mintB ||
+        pool.configId.toBase58() !== poolConfig.configId ||
+        pool.observationId.toBase58() !== poolConfig.accounts.observationId ||
+        pool.vaultA.toBase58() !== poolConfig.accounts.mintAVault ||
+        pool.vaultB.toBase58() !== poolConfig.accounts.mintBVault ||
+        pool.tickSpacing !== poolConfig.tickSpacing) {
+        throw new Error("Адреса или параметры пула не совпадают с конфигурацией Raydium");
+    }
+
+    const mintA = unpackMint(pool.mintA, rawA);
+    const mintB = unpackMint(pool.mintB, rawB);
+    if (mintA.decimals !== poolConfig.accounts.mintA.decimals ||
+        mintB.decimals !== poolConfig.accounts.mintB.decimals)
+        throw new Error("Точность токенов пула не совпадает с конфигурацией");
 
     if (!feeAccount || !feeAccount.owner.equals(programId)) {
         throw new Error("Конфигурация пула не найдена");
@@ -108,8 +138,8 @@ async function readPool(connection) {
     };
 }
 
-async function quotePool(connection, amount, slippage, direction) {
-    const { BN } = await import("@coral-xyz/anchor");
+export async function quotePool(connection, amount, slippage, direction) {
+    const aToB = isForward(direction);
 
     const slippageBps = parseSlippage(slippage);
     const data = await readPool(connection);
@@ -117,8 +147,6 @@ async function quotePool(connection, amount, slippage, direction) {
     if (data.pool.liquidity.isZero()) {
         throw new Error("В пуле нет активной ликвидности");
     }
-
-    const aToB = direction === "a-to-b";
 
     const inputDecimals = aToB
         ? data.mintA.decimals
@@ -190,6 +218,7 @@ async function quotePool(connection, amount, slippage, direction) {
         direction,
         amountIn,
         expectedOut,
+        slippageBps,
         minimumOut: getMinimumOut(expectedOut, slippageBps),
         inputDecimals,
         outputDecimals,
@@ -197,112 +226,66 @@ async function quotePool(connection, amount, slippage, direction) {
     };
 }
 
-async function readSwapState(connection, vaultAddress, data) {
-    const { Program } = await import("@coral-xyz/anchor");
-    const { PublicKey } = await import("@solana/web3.js");
+export async function readSwapState(connection, vaultAddress, data, minContextSlot) {
+    if (!swapVault.equals(vaultAddress)) throw new Error("Для Swap нужен Vault токена Mint A");
 
     const program = new Program(idl, { connection });
-
-    const vault = await program.account.vaultState.fetchNullable(
-        vaultAddress
+    const strategyAddress = pda("strategy", vaultAddress);
+    const accountA = pda("vault_tokens", mintAKey);
+    const accountB = pda("vault_second", vaultAddress);
+    const { value, context } = await connection.getMultipleAccountsInfoAndContext(
+        [vaultAddress, strategyAddress, accountA, accountB],
+        { commitment:"confirmed", minContextSlot }
     );
-
-    if (!vault) {
-        throw new Error("Vault не найден");
+    function decode(info, name) {
+        if (!info?.owner.equals(program.programId)) throw new Error("Не найден аккаунт " + name);
+        return program.coder.accounts.decode(name, info.data);
     }
-
-    if (!vault.tokenMint.equals(data.pool.mintA)) {
-        throw new Error("Для Swap нужен Vault базового токена пула");
+    const vault = decode(value[0], "vaultState");
+    const strategy = decode(value[1], "swapStrategy");
+    if (!vault.tokenMint.equals(data.pool.mintA) || !vault.vaultTokenAccount.equals(accountA) ||
+        !strategy.vault.equals(vaultAddress) || !strategy.pool.equals(data.address) ||
+        !strategy.secondMint.equals(data.pool.mintB) || !strategy.secondAccount.equals(accountB)) {
+        throw new Error("Аккаунты Vault и Swap-стратегии не совпадают с пулом");
     }
-
-    if (!program.account.swapStrategy || !program.methods.swapTokens) {
-        throw new Error("Требуется актуальный IDL со Swap-инструкциями");
-    }
-
-    if (vault.paused) {
-        throw new Error("Vault на паузе");
-    }
-
-    if (!vault.positionNftMint.equals(PublicKey.default)) {
-        throw new Error("Сначала необходимо закрыть CLMM-позицию");
-    }
-
-    const [strategyAddress] = PublicKey.findProgramAddressSync(
-        [Buffer.from("strategy"), vaultAddress.toBuffer()],
-        program.programId
-    );
-
-    const strategy = await program.account.swapStrategy.fetchNullable(
-        strategyAddress
-    );
-
-    if (!strategy) {
-        throw new Error("Swap-стратегия не инициализирована");
-    }
-
-    if (
-        !strategy.vault.equals(vaultAddress) ||
-        !strategy.pool.equals(data.address) ||
-        !strategy.secondMint.equals(data.pool.mintB)
-    ) {
-        throw new Error("Некорректная Swap-стратегия");
-    }
-
-    return {
-        program,
-        vault,
-        strategy,
-        strategyAddress
-    };
+    const balances = [accountA, accountB].map((address, i) => {
+        const token = unpackAccount(address, value[2+i]);
+        if (!token.owner.equals(vaultAddress) || !token.mint.equals(i ? strategy.secondMint : vault.tokenMint))
+            throw new Error("Неверный владелец или mint счёта Vault");
+        return token.amount;
+    });
+    return { program, vault, strategy, strategyAddress, balances, slot:context.slot };
 }
 
-async function executeSwap(connection, vaultAddress, quote, authorize, onSent) {
-    const { BN } = await import("@coral-xyz/anchor");
+export function validateInput(direction, amountIn, balances) {
+    const forward = isForward(direction);
+    const available = balances[forward ? 0 : 1];
+    if (amountIn <= 0n || amountIn > available) throw new Error("Недостаточный баланс Vault");
+    if (forward && amountIn > available / 2n) throw new Error("Превышен лимит обмена 50%");
+}
 
-    const {
-        ComputeBudgetProgram,
-        TransactionMessage,
-        VersionedTransaction
-    } = await import("@solana/web3.js");
-
-    const { TOKEN_PROGRAM_ID } = await import("@solana/spl-token");
-
-    if (Date.now() - quote.createdAt > 60000) {
+export function assertFresh(quote) {
+    if (!Number.isFinite(quote.createdAt) || Date.now() - quote.createdAt >= 60000)
         throw new Error("Расчёт устарел. Рассчитайте обмен заново");
-    }
+}
 
-    const { wallet } = await authorize();
+export function requireSwapAdmin(wallet, vault) {
+    if (!wallet?.isPhantom || !wallet.publicKey?.equals(vault.admin))
+        throw new Error("Подключите Phantom администратора Swap Vault");
+    if (vault.paused) throw new Error("Vault на паузе");
+    if (!vault.positionNftMint.equals(PublicKey.default))
+        throw new Error("Для отправки сначала закройте CLMM-позицию");
+}
 
-    const data = await readPool(connection);
-
-    const {
-        program,
-        vault,
-        strategy,
-        strategyAddress
-    } = await readSwapState(connection, vaultAddress, data);
-
-    if (!wallet.publicKey?.equals(vault.admin)) {
-        throw new Error("Требуется кошелёк администратора");
-    }
-
-    const aToB = quote.direction === "a-to-b";
-
-    const sourceAccount = aToB
-        ? vault.vaultTokenAccount
-        : strategy.secondAccount;
-
-    const balance = await connection.getTokenAccountBalance(sourceAccount);
-
-    const available = BigInt(balance.value.amount);
-
-    if (quote.amountIn > available) {
-        throw new Error("Недостаточный баланс");
-    }
-
-    if (aToB && quote.amountIn > available / 2n) {
-        throw new Error("Превышен лимит обмена 50%");
-    }
+// Only the unsigned simulation is allowed while a CLMM position is open.
+export async function simulateSwap(connection, vaultAddress, quote, data, state) {
+    const { program, vault, strategy, strategyAddress } = state;
+    assertFresh(quote);
+    if (vault.paused) throw new Error("Vault на паузе");
+    validateInput(quote.direction, quote.amountIn, state.balances);
+    if (quote.minimumOut !== getMinimumOut(quote.expectedOut, quote.slippageBps))
+        throw new Error("Минимальный выход не совпадает с расчётом");
+    const aToB = isForward(quote.direction);
 
     const accounts = await connection.getMultipleAccountsInfo(
         quote.tickArrays
@@ -359,7 +342,7 @@ async function executeSwap(connection, vaultAddress, quote, authorize, onSent) {
         poolVaultB: data.pool.vaultB,
         observationState: data.pool.observationId,
         tickArray: ticks[0].address,
-        admin: wallet.publicKey,
+        admin: vault.admin,
         clmmProgram: data.programId,
         tokenProgram: TOKEN_PROGRAM_ID
     }).remainingAccounts(
@@ -374,7 +357,7 @@ async function executeSwap(connection, vaultAddress, quote, authorize, onSent) {
 
     const transaction = new VersionedTransaction(
         new TransactionMessage({
-            payerKey: wallet.publicKey,
+            payerKey: vault.admin,
             recentBlockhash: block.blockhash,
             instructions: [
                 ComputeBudgetProgram.setComputeUnitLimit({
@@ -389,44 +372,55 @@ async function executeSwap(connection, vaultAddress, quote, authorize, onSent) {
         transaction,
         {
             sigVerify: false,
+            minContextSlot: state.slot,
             commitment: "confirmed"
         }
     );
 
     if (simulation.value.err) {
-        throw new Error("Симуляция отклонена. Обновите расчёт");
+        const reason = simulation.value.logs?.find(line => line.includes("Error Message:"));
+        throw new Error("Симуляция отклонена. " + (reason || JSON.stringify(simulation.value.err)));
     }
+    return { transaction, block, simulation:simulation.value };
+}
 
-    if (!wallet.publicKey?.equals(vault.admin)) {
-        throw new Error("Кошелёк изменился");
-    }
-
+export async function signSwap(transaction, quote, vault, authorize) {
+    assertFresh(quote);
+    const { wallet } = await authorize();
+    requireSwapAdmin(wallet, vault);
+    const message = Buffer.from(transaction.message.serialize());
     const signed = await wallet.signTransaction(transaction);
+    requireSwapAdmin((await authorize()).wallet, vault);
+    assertFresh(quote);
+    if (!message.equals(Buffer.from(signed.message.serialize())) || !signed.signatures[0]?.some(Boolean))
+        throw new Error("Phantom не подтвердил исходную транзакцию");
+    return signed;
+}
 
-    if (!wallet.publicKey?.equals(vault.admin)) {
-        throw new Error("Кошелёк изменился");
-    }
-
-    const signature = await connection.sendRawTransaction(
-        signed.serialize(),
-        {
-            skipPreflight: false,
-            preflightCommitment: "confirmed"
-        }
-    );
-
+async function executeSwap(connection, vaultAddress, quote, authorize, onSent) {
+    assertFresh(quote);
+    const data = await readPool(connection);
+    const state = await readSwapState(connection, vaultAddress, data);
+    requireSwapAdmin((await authorize()).wallet, state.vault);
+    const { transaction, block } = await simulateSwap(connection, vaultAddress, quote, data, state);
+    const signed = await signSwap(transaction, quote, state.vault, authorize);
+    const latest = await readSwapState(connection, vaultAddress, data, state.slot);
+    requireSwapAdmin((await authorize()).wallet, latest.vault);
+    validateInput(quote.direction, quote.amountIn, latest.balances);
+    assertFresh(quote);
+    const signature = await connection.sendRawTransaction(signed.serialize(), {
+        skipPreflight:false, preflightCommitment:"confirmed", minContextSlot:latest.slot
+    });
     onSent(signature);
-
-    const confirmation = await connection.confirmTransaction({
-        signature,
-        ...block
-    }, "confirmed");
-
-    if (confirmation.value.err) {
-        throw new Error("Swap отклонён программой");
+    // The local Devnet proxy supports HTTP, without a WebSocket endpoint.
+    for (let i = 0; i < 45; i++) {
+        const { value } = await connection.getSignatureStatus(signature, {searchTransactionHistory:true});
+        if (value?.err) throw new Error("Swap отклонён программой. " + JSON.stringify(value.err));
+        if (["confirmed","finalized"].includes(value?.confirmationStatus)) return value.slot;
+        if (!value && i % 5 === 0 && await connection.getBlockHeight("confirmed") > block.lastValidBlockHeight) break;
+        await new Promise(resolve => setTimeout(resolve,2000));
     }
-
-    return signature;
+    throw new Error("Нет подтверждения. Перед повтором проверьте Explorer");
 }
 
 export function mountSwap(root, { connection, vaultAddress, authorize, refresh }) {
@@ -434,9 +428,15 @@ export function mountSwap(root, { connection, vaultAddress, authorize, refresh }
 
     root.innerHTML = `
         <div class="swap-module">
+            <div class="swap-details">
+                <div>Vault стратегии · Mint A <a data-vault target="_blank" rel="noopener"></a></div>
+                <div>Пул Raydium <a data-pool target="_blank" rel="noopener"></a></div>
+                <div>Администратор <span data-admin>—</span></div>
+                <div data-access></div>
+            </div>
             <div class="swap-pool">
                 <div>
-                    <span>Цена</span>
+                    <span>Цена B за A</span>
                     <strong data-price>—</strong>
                 </div>
                 <div>
@@ -449,7 +449,12 @@ export function mountSwap(root, { connection, vaultAddress, authorize, refresh }
                 </div>
             </div>
 
-            <form class="swap-form">
+            <div class="swap-pool">
+                <div><span>Баланс Mint A</span><strong data-balance-a>—</strong></div>
+                <div><span>Баланс Mint B</span><strong data-balance-b>—</strong></div>
+                <div><span>Лимит A → B · 50%</span><strong data-limit>—</strong></div>
+            </div>
+            <form class="swap-form" novalidate>
                 <label>
                     Направление
                     <select name="direction">
@@ -461,7 +466,7 @@ export function mountSwap(root, { connection, vaultAddress, authorize, refresh }
                 <label>
                     Сумма обмена
                     <input
-                        name="amount"
+                        name="amount" maxlength="28"
                         inputmode="decimal"
                         placeholder="0.00"
                         autocomplete="off"
@@ -491,11 +496,11 @@ export function mountSwap(root, { connection, vaultAddress, authorize, refresh }
                 </div>
 
                 <button type="submit" class="secondary">
-                    Рассчитать
+                    Рассчитать и проверить в Devnet
                 </button>
 
                 <button type="button" data-swap disabled>
-                    Обменять
+                    Обменять через Phantom
                 </button>
 
                 <p class="swap-status" role="status"></p>
@@ -515,7 +520,17 @@ export function mountSwap(root, { connection, vaultAddress, authorize, refresh }
     const minimumElement = root.querySelector("[data-minimum]");
     const txLink = root.querySelector("[data-tx]");
 
+    for (const [selector,key] of [["[data-vault]",vaultAddress], ["[data-pool]",poolConfig.poolId]]) {
+        const link = root.querySelector(selector);
+        link.textContent = key.toString();
+        link.href = "https://explorer.solana.com/address/" + key + "?cluster=devnet";
+    }
+
     let disposed = false;
+    let snapshot;
+    let wallet;
+    let expiration;
+    let loadVersion = 0;
     let busy = false;
     let version = 0;
     let currentQuote = null;
@@ -526,6 +541,10 @@ export function mountSwap(root, { connection, vaultAddress, authorize, refresh }
     }
 
     function errorText(error) {
+        if (/429|Too Many Requests/i.test(error?.message))
+            return "Devnet временно ограничил запросы. Подождите и повторите расчёт.";
+        if (error?.code === 4001 || /user rejected/i.test(error?.message))
+            return "Подпись отменена в Phantom";
         return String(error.message || error)
             .replace(/https?:\/\/\S+/g, "[RPC URL]");
     }
@@ -541,9 +560,55 @@ export function mountSwap(root, { connection, vaultAddress, authorize, refresh }
             data.pool.tickCurrent;
     }
 
+    function updateAccess(connected) {
+        wallet = connected;
+        const vault = snapshot?.vault;
+        const access = root.querySelector("[data-access]");
+        swapButton.disabled = true;
+        if (!vault) {
+            access.textContent = "Данные Vault недоступны";
+            return;
+        }
+        if (vault.paused) {
+            access.textContent = "Vault на паузе";
+        } else if (!vault.positionNftMint.equals(PublicKey.default)) {
+            access.textContent = "Открыта CLMM-позиция. Доступна симуляция. Для отправки сначала закройте позицию.";
+        } else if (!wallet?.isPhantom || !wallet.publicKey?.equals(vault.admin)) {
+            access.textContent = "Только расчёт. Для отправки подключите Phantom администратора Swap Vault.";
+        } else {
+            access.textContent = "Администратор Swap Vault";
+            swapButton.disabled = busy || !currentQuote;
+        }
+    }
+
+    function showState(data, state) {
+        snapshot = state;
+        showPool(data);
+        root.querySelector("[data-admin]").textContent = state.vault.admin.toBase58();
+        root.querySelector("[data-balance-a]").textContent = formatUnits(state.balances[0], data.mintA.decimals);
+        root.querySelector("[data-balance-b]").textContent = formatUnits(state.balances[1], data.mintB.decimals);
+        root.querySelector("[data-limit]").textContent = formatUnits(state.balances[0] / 2n, data.mintA.decimals);
+        updateAccess(wallet);
+    }
+
+    async function reload(minContextSlot) {
+        const request = ++loadVersion;
+        try {
+            const data = await readPool(connection, minContextSlot);
+            const state = await readSwapState(connection, vaultAddress, data, minContextSlot);
+            if (!disposed && request === loadVersion) showState(data,state);
+        } catch (error) {
+            if (disposed || request !== loadVersion) return;
+            snapshot = null;
+            updateAccess(wallet);
+            throw error;
+        }
+    }
+
     function clearQuote() {
         if (busy) return;
 
+        clearTimeout(expiration);
         version++;
         currentQuote = null;
 
@@ -559,8 +624,9 @@ export function mountSwap(root, { connection, vaultAddress, authorize, refresh }
     async function calculate(event) {
         event.preventDefault();
 
-        if (busy) return;
+        if (busy || quoteButton.disabled) return;
 
+        clearTimeout(expiration);
         const request = ++version;
 
         currentQuote = null;
@@ -574,6 +640,11 @@ export function mountSwap(root, { connection, vaultAddress, authorize, refresh }
         status("Рассчитываем обмен...");
 
         try {
+            const direction = form.elements.direction.value;
+            parseSlippage(form.elements.slippage.value);
+            const decimals = direction === "a-to-b" ? poolConfig.accounts.mintA.decimals : poolConfig.accounts.mintB.decimals;
+            const input = parseAmount(form.elements.amount.value, decimals);
+            if (snapshot) validateInput(direction, input, snapshot.balances);
             const quote = await quotePool(
                 connection,
                 form.elements.amount.value,
@@ -583,7 +654,11 @@ export function mountSwap(root, { connection, vaultAddress, authorize, refresh }
 
             if (disposed || request !== version) return;
 
-            showPool(quote.data);
+            const state = await readSwapState(connection, vaultAddress, quote.data);
+            if (disposed || request !== version) return;
+            loadVersion++;
+            showState(quote.data, state);
+            validateInput(direction, quote.amountIn, state.balances);
 
             expectedElement.textContent = formatUnits(
                 quote.expectedOut,
@@ -595,14 +670,20 @@ export function mountSwap(root, { connection, vaultAddress, authorize, refresh }
                 quote.outputDecimals
             );
 
-            await readSwapState(connection, vaultAddress, quote.data);
+            status("Проверяем обмен симуляцией без отправки…");
+            await simulateSwap(connection, vaultAddress, quote, quote.data, state);
 
             if (disposed || request !== version) return;
 
+            assertFresh(quote);
             currentQuote = quote;
-            swapButton.disabled = false;
-
-            status("Расчёт готов. Подтвердите обмен.");
+            updateAccess(wallet);
+            status("Симуляция успешна. Расчёт действует 60 секунд. Транзакция не отправлена.");
+            expiration = setTimeout(() => {
+                if (disposed || request !== version || busy) return;
+                clearQuote();
+                status("Расчёт устарел. Рассчитайте обмен заново.");
+            }, Math.max(0, quote.createdAt + 60000 - Date.now()));
 
         } catch (error) {
             if (disposed || request !== version) return;
@@ -616,7 +697,8 @@ export function mountSwap(root, { connection, vaultAddress, authorize, refresh }
     }
 
     async function submitSwap() {
-        if (busy || !currentQuote) return;
+        if (busy || !currentQuote || swapButton.disabled) return;
+        clearTimeout(expiration);
 
         busy = true;
         swapButton.disabled = true;
@@ -630,11 +712,14 @@ export function mountSwap(root, { connection, vaultAddress, authorize, refresh }
         status("Подготавливаем транзакцию...");
 
         try {
-            await executeSwap(
+            const slot = await executeSwap(
                 connection,
                 vaultAddress,
                 currentQuote,
-                authorize,
+                () => {
+                    if (disposed) throw new Error("Панель Swap закрыта");
+                    return authorize();
+                },
                 sent => {
                     signature = sent;
 
@@ -653,7 +738,7 @@ export function mountSwap(root, { connection, vaultAddress, authorize, refresh }
             }
 
             try {
-                await refresh();
+                await Promise.all([refresh(),reload(slot)]);
             } catch {
                 if (!disposed) {
                     status("Обмен подтверждён. Обновите балансы вручную.");
@@ -687,17 +772,20 @@ export function mountSwap(root, { connection, vaultAddress, authorize, refresh }
     form.addEventListener("input", clearQuote);
     swapButton.addEventListener("click", submitSwap);
 
-    readPool(connection).then(data => {
-        if (!disposed && version === 0) {
-            showPool(data);
-        }
-    }).catch(error => {
-        if (!disposed && version === 0) {
-            status(errorText(error), true);
-        }
-    });
+    function refreshPanel() {
+        if (busy || disposed || location.hash !== "#admin") return;
+        clearQuote();
+        reload().catch(error => status(errorText(error), true));
+    }
+    const refreshButton = document.getElementById("refresh");
+    refreshButton?.addEventListener("click", refreshPanel);
+    window.addEventListener("hashchange", refreshPanel);
+    refreshPanel();
 
-    return () => {
+    const dispose = () => {
+        clearTimeout(expiration);
+        refreshButton?.removeEventListener("click", refreshPanel);
+        window.removeEventListener("hashchange", refreshPanel);
         disposed = true;
         version++;
 
@@ -705,4 +793,6 @@ export function mountSwap(root, { connection, vaultAddress, authorize, refresh }
         form.removeEventListener("input", clearQuote);
         swapButton.removeEventListener("click", submitSwap);
     };
+    dispose.updateAccess = updateAccess;
+    return dispose;
 }
