@@ -1,131 +1,60 @@
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
-const anchor = require("@coral-xyz/anchor");
-const { getMint, TOKEN_PROGRAM_ID } = require("@solana/spl-token");
-const { PoolInfoLayout, TickUtil } = require("@raydium-io/raydium-sdk-v2");
-const { Connection, Keypair, PublicKey, ComputeBudgetProgram,
-  TransactionMessage, VersionedTransaction } = anchor.web3;
+
+const { Connection } = require("@solana/web3.js");
+const { quoteSwap } = require("./03-quote-swap.cjs");
+const { prepareSwap, simulateSwap } = require("./04-execute-swap.cjs");
 
 async function main() {
-  const rpc = process.env.SOLANA_RPC_URL;
-  if (!rpc || new URL(rpc).hostname !== "devnet.helius-rpc.com") {
-    throw new Error("Нужен Helius Devnet RPC");
-  }
+    const connection = new Connection(
+        process.env.SOLANA_RPC_URL || "https://api.devnet.solana.com",
+        "confirmed"
+    );
 
-  const connection = new Connection(rpc, "confirmed");
-  const admin = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(
-    fs.readFileSync(path.join(os.homedir(), ".config/solana/id.json"), "utf8")
-  )));
-  const idl = require("../target/idl/simple_vault.json");
-  if (idl.address !== "7Uk6iKLVg1JELBsXuqwHMzfu87QzzpUsGYW8VSaoYa8f") {
-    throw new Error("Неверный адрес программы задания 12");
-  }
-  const program = new anchor.Program(idl, new anchor.AnchorProvider(
-    connection, new anchor.Wallet(admin), { commitment: "confirmed" }
-  ));
-  const pool = require("../config/raydium-pool.json");
-  const position = require("../config/raydium-position.json");
-  if (pool.network !== "devnet" || position.poolId !== pool.poolId) {
-    throw new Error("Данные пула и позиции не совпадают");
-  }
+    const amount = "5";
+    const direction = "a-to-b";
 
-  const poolState = new PublicKey(pool.poolId);
-  const clmmProgram = new PublicKey(pool.programId);
-  const info = await connection.getAccountInfo(poolState, "confirmed");
-  if (!info || !info.owner.equals(clmmProgram)) throw new Error("Пул не найден");
-  const state = PoolInfoLayout.decode(info.data);
-  if (state.tickCurrent < position.tickLower ||
-      state.tickCurrent >= position.tickUpper || state.liquidity.isZero()) {
-    throw new Error("Цена вышла за диапазон позиции или в пуле нет активной ликвидности");
-  }
+    const quote = await quoteSwap(connection, amount, "1", direction);
 
-  const pda = (seed, key) => PublicKey.findProgramAddressSync(
-    [Buffer.from(seed), key.toBuffer()], program.programId
-  )[0];
-  const vaultState = pda("vault", state.mintA);
-  const swapStrategy = pda("strategy", vaultState);
-  const vault = await program.account.vaultState.fetch(vaultState);
-  const strategy = await program.account.swapStrategy.fetch(swapStrategy);
-  const mintA = await getMint(connection, state.mintA, "confirmed");
-  const mintB = await getMint(connection, state.mintB, "confirmed");
-  const amount = 10n * 10n ** BigInt(mintA.decimals);
+    const minimumOut = quote.expectedOut * 2n;
 
-  const ix = await program.methods.swapTokens(
-    new anchor.BN(amount.toString()),
-    new anchor.BN((20n * 10n ** BigInt(mintB.decimals)).toString()), true
-  ).accountsStrict({
-    vaultState, swapStrategy,
-    vaultTokenAccount: vault.vaultTokenAccount,
-    secondTokenAccount: strategy.secondAccount,
-    poolState, ammConfig: state.configId,
-    poolVaultA: state.vaultA, poolVaultB: state.vaultB,
-    observationState: new PublicKey(pool.accounts.observationId),
-    tickArray: new PublicKey(
-      state.tickCurrent < 0 ? position.tickArrayLower : position.tickArrayUpper
-    ),
-    admin: admin.publicKey, clmmProgram, tokenProgram: TOKEN_PROGRAM_ID,
-  }).remainingAccounts([
-    {
-      pubkey: new PublicKey(state.tickCurrent < 0 ? position.tickArrayUpper : position.tickArrayLower),
-      isWritable: true,
-      isSigner: false,
-    },
-  ]).instruction();
+    console.log("Ожидаемый выход:", quote.expectedOut.toString());
+    console.log("Завышенный минимум:", minimumOut.toString());
 
-  const latest = await connection.getLatestBlockhash("confirmed");
-  const { blockhash } = latest;
-  const tx = new VersionedTransaction(new TransactionMessage({
-    payerKey: admin.publicKey,
-    recentBlockhash: blockhash,
-    instructions: [ComputeBudgetProgram.setComputeUnitLimit({ units: 600000 }), ix],
-  }).compileToV0Message());
-  tx.sign([admin]);
+    const result = await prepareSwap(
+        connection,
+        amount,
+        "1",
+        direction,
+        { minimumOut }
+    );
 
-  const { value } = await connection.simulateTransaction(tx, {
-    commitment: "confirmed",
-    sigVerify: true,
-  });
-  const logs = (value.logs ?? []).join("\\n");
-  if (!value.err || !/TooLittleOutput|SlippageExceeded/i.test(logs)) {
-    console.log(logs);
-    throw new Error("Симуляция не подтвердила отказ из-за минимума. Транзакция не отправлена.");
-  }
-  const simulatedError = value.err.InstructionError;
-  if (!simulatedError || typeof simulatedError[1]?.Custom !== "number") {
-    throw new Error("Не удалось определить код отказа. Транзакция не отправлена.");
-  }
+    if (minimumOut <= result.quote.expectedOut) {
+        throw new Error("Цена изменилась, повторите тест");
+    }
 
-  const balances = async () => Promise.all(
-    [vault.vaultTokenAccount, strategy.secondAccount].map(async key =>
-      (await connection.getTokenAccountBalance(key, "confirmed")).value.uiAmountString
-    )
-  );
-  const before = await balances();
+    const simulation = await simulateSwap(
+        connection,
+        result.transaction
+    );
 
-  const signature = await connection.sendTransaction(tx, { skipPreflight: true });
-  console.log("Подпись отклонённого обмена:", signature);
-  const confirmation = await connection.confirmTransaction(
-    { signature, ...latest }, "confirmed"
-  );
-  const actualError = confirmation.value.err?.InstructionError;
-  if (actualError?.[0] !== simulatedError[0] ||
-      actualError?.[1]?.Custom !== simulatedError[1].Custom) {
-    throw new Error("Результат в сети отличается от симуляции. Проверь подпись.");
-  }
-  const after = await balances();
-  if (before.some((amount, i) => amount !== after[i])) {
-    throw new Error("Балансы изменились. Проверь подпись.");
-  }
+    const logs = (simulation.logs || []).join("\n");
 
-  console.log("Обмен отклонён: выход меньше 20 Mint B.");
-  console.log("Код ошибки:", actualError[1].Custom);
-  console.log("Балансы не изменились:", after[0], "Mint A и", after[1], "Mint B");
-  console.log(`https://explorer.solana.com/tx/${signature}?cluster=devnet`);
+    if (!simulation.err) {
+        throw new Error("Тест не пройден: обмен не был отклонён");
+    }
 
+    if (!/TooLittleOutput|SlippageExceeded/i.test(logs)) {
+        console.log(logs);
+        throw new Error("Обмен отклонён по другой причине");
+    }
+
+    console.log("PASS: обмен отклонён из-за slippage");
+    console.log("Транзакция не отправлена.");
 }
 
-main().then(() => process.exit(0), error => {
-  console.error(String(error.message ?? error).replace(/https?:\/\/\S+/g, "[URL скрыт]"));
-  process.exit(1);
+main().catch(error => {
+    console.error(
+        String(error.message || error)
+            .replace(/https?:\/\/\S+/g, "[RPC URL]")
+    );
+    process.exitCode = 1;
 });

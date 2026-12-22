@@ -1,0 +1,117 @@
+
+.swap-module {
+    display: grid;
+    gap: var(--gap, 18px);
+    min-width: 0;
+}
+
+.swap-pool {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.swap-pool > div {
+    display: grid;
+    gap: 6px;
+    padding: 12px;
+    background: var(--surface, #22212b);
+    border-radius: 12px;
+}
+
+.swap-pool span,
+.swap-result span,
+.swap-status {
+    color: var(--muted, #a0a0aa);
+    font-size: var(--small, 14px);
+}
+
+.swap-pool strong {
+    color: var(--text, #f5f5f7);
+    overflow-wrap: anywhere;
+}
+
+.swap-form {
+    display: grid;
+    gap: 14px;
+}
+
+.swap-form label {
+    display: grid;
+    gap: 8px;
+    color: var(--muted, #a0a0aa);
+}
+
+.swap-form input,
+.swap-form select {
+    width: 100%;
+    min-width: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--line, #393944);
+    border-radius: 12px;
+    background: var(--surface, #22212b);
+    color: var(--text, #f5f5f7);
+    font: inherit;
+}
+
+.swap-form input:focus,
+.swap-form select:focus {
+    outline: 1px solid var(--accent, #b5a1ff);
+}
+
+.swap-result {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.swap-result strong {
+    color: var(--light, #d8ccff);
+    font-variant-numeric: tabular-nums;
+}
+
+.swap-status {
+    min-height: 20px;
+    overflow-wrap: anywhere;
+}
+
+.swap-status.error {
+    color: var(--error, #f87171);
+}
+
+@media (max-width: 480px) {
+    .swap-pool {
+        grid-template-columns: 1fr;
+    }
+}
+
+.swap-module {
+    margin-top: 0;
+    padding-top: 18px;
+}
+
+.swap-details {
+    display: grid;
+    gap: 6px;
+    font-size: var(--small, 14px);
+    overflow-wrap: anywhere;
+}
+
+.swap-details [data-access] {
+    color: var(--light, #d8ccff);
+}
+
+.swap-form, .swap-form label, .swap-result {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.swap-result { flex-wrap: wrap }
+
+/* Only the separate week 12 page has this navigation. */
+#app:has(.swap-nav) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.swap-module > *, .swap-pool > div { min-width: 0 }
