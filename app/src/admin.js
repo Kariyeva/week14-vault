@@ -11,7 +11,7 @@ const slots = {
   clmm:['Позиция CLMM','Ценовой диапазон · Открытие · Закрытие · Сбор комиссий']
 };
 export const adminPanel = `
-  <section><h2>Права доступа · демо-Vault</h2><p id="role"></p>
+  <section><h2>Права доступа · Vault Mint A</h2><p id="role"></p>
   <p>Администратор <span id="owner"></span></p>
   <p>NFT позиции <span id="position"></span></p></section>
   <div class="pair">${Object.entries(slots).map(([key,[title,description]]) =>
@@ -27,15 +27,14 @@ export function updateAdmin(state, address, wallet, refresh) {
     ? 'Нет открытой позиции' : state.positionNftMint.toBase58();
   el('role').textContent = !admin ? 'Проверяем данные Vault' : allowed
     ? 'Администратор подтверждён' : 'Только просмотр. Для операций нужен кошелёк администратора.';
-  // Both strategy panels use Mint A, independently of the Mint B demo role.
   connectedWallet = wallet?.publicKey && address?.equals(wallet.publicKey) ? wallet : null;
   if (!positionPanel) {
     positionPanel = mountPosition(el('clmm'), {
       connection, vaultAddress:clmmVault, readPosition, runOperation,
-      refresh:slot => Promise.all([refreshSwap(slot), refresh()]),
+      refresh:slot => Promise.all([refreshSwap(slot), refresh(slot)]),
       getWallet:() => connectedWallet
     });
   }
   positionPanel.updateAccess();
-  updateSwapAdmin(address, wallet, slot => Promise.all([positionPanel.reload(slot), refresh()]));
+  updateSwapAdmin(address, wallet, slot => Promise.all([positionPanel.reload(slot), refresh(slot)]));
 }

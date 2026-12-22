@@ -2,7 +2,7 @@
 
 В корне проекта выполните `npm --prefix app ci`, затем `npm --prefix app run dev`. Откройте адрес Vite с `/#admin`. Раздел доступен для просмотра и симуляций без кошелька.
 
-- [Vault стратегии Mint A](https://explorer.solana.com/address/4AWPqCSaV8h4J1pVL9AtSCrL86c1VVGFfYXUrAYAuZg9?cluster=devnet) используется также для CLMM. Dashboard депозитов работает с отдельным Vault на Mint B.
+- [Vault стратегии Mint A](https://explorer.solana.com/address/4AWPqCSaV8h4J1pVL9AtSCrL86c1VVGFfYXUrAYAuZg9?cluster=devnet) общий для Dashboard, депозита, вывода, Swap и CLMM. Mint B хранится на втором счёте этого Vault.
 - [Пул Raydium](https://explorer.solana.com/address/7z3nKcJrf1ReUBtrCMQRTKGDCQ7fYsZEnoVkhP7vC6AU?cluster=devnet) задаёт порядок mint. Цена показана в B за A. Для A → B доступна половина свободного A с округлением вниз, для B → A весь свободный B.
 - Введите сумму и slippage в процентах. Минимум равен результату SDK, умноженному на `(10000 − slippageBps) / 10000` с округлением вниз в минимальных единицах. Нулевой минимум запрещён.
 - «Рассчитать и проверить в Devnet» выполняет симуляцию без подписи. Расчёт действует 60 секунд. Если публичный RPC ограничил запросы, дождитесь повтора или используйте предусмотренный в проекте прокси Helius Devnet.

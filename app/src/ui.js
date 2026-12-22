@@ -93,14 +93,14 @@ function render() {
     $(kind).querySelector('button').disabled = busy || refreshing || !ready;
   }
 }
-async function refresh() {
+async function refresh(minContextSlot) {
   const id = ++epoch;
   refreshing = true;
   loadError = '';
   void showHistory();
   render();
   try {
-    const state = await getVault();
+    const state = await getVault(minContextSlot);
     const walletState = state && address ? await getUser(address,state) : null;
     if (id !== epoch) return;
     vault = state;

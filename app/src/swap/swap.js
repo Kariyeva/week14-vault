@@ -8,13 +8,8 @@ import config from "../config.json" with { type: "json" };
 import idl from "../idl.json" with { type: "json" };
 
 
-const pda = (seed, key) => PublicKey.findProgramAddressSync(
-    [Buffer.from(seed), key.toBuffer()], new PublicKey(config.program)
-)[0];
-
-// Swap uses the Mint A strategy, independently of the Mint B deposit demo.
-const mintAKey = new PublicKey(poolConfig.mintA);
-export const swapVault = pda("vault", mintAKey);
+import {mint as mintAKey, vaultAddress as swapVault, strategyAddress, accountA, accountB} from "../addresses.js";
+export {swapVault};
 
 function isForward(direction) {
     if (!["a-to-b", "b-to-a"].includes(direction)) throw new Error("Неверное направление");
@@ -230,9 +225,6 @@ export async function readSwapState(connection, vaultAddress, data, minContextSl
     if (!swapVault.equals(vaultAddress)) throw new Error("Для Swap нужен Vault токена Mint A");
 
     const program = new Program(idl, { connection });
-    const strategyAddress = pda("strategy", vaultAddress);
-    const accountA = pda("vault_tokens", mintAKey);
-    const accountB = pda("vault_second", vaultAddress);
     const { value, context } = await connection.getMultipleAccountsInfoAndContext(
         [vaultAddress, strategyAddress, accountA, accountB],
         { commitment:"confirmed", minContextSlot }

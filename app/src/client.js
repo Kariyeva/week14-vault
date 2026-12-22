@@ -1,19 +1,16 @@
-import { BN, Program } from '@coral-xyz/anchor';
-import { Connection, PublicKey, SystemProgram, Transaction } from '@solana/web3.js';
-import { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync, createAssociatedTokenAccountIdempotentInstruction } from '@solana/spl-token';
-import cfg from './config.json';
-import idl from './idl.json';
+import {programId, mint, mintB, vaultAddress, accountA, accountB, shareMint, cardAddress} from './addresses.js';
+import BN from 'bn.js';
+import { Program } from '@coral-xyz/anchor';
+import { Connection, SystemProgram, Transaction } from '@solana/web3.js';
+import { TOKEN_PROGRAM_ID, unpackMint, unpackAccount, getAssociatedTokenAddressSync, createAssociatedTokenAccountIdempotentInstruction } from '@solana/spl-token';
+import cfg from './config.json' with {type:'json'};
+import idl from './idl.json' with {type:'json'};
 import { checkedQuote } from './math.js';
 
 const localRpc = typeof __LOCAL_RPC__ !== 'undefined' && __LOCAL_RPC__;
 export const connection = new Connection(localRpc ? new URL('/rpc', location.origin).href : 'https://api.devnet.solana.com', 'confirmed');
-const programId = new PublicKey(cfg.program);
-if (idl.address !== cfg.program) throw Error('IDL и адрес программы не совпадают.');
+export {vaultAddress};
 const program = new Program(idl, {connection});
-const mint = new PublicKey(cfg.mint);
-const pda = (...seeds) => PublicKey.findProgramAddressSync(seeds, programId)[0];
-export const vaultAddress = pda(Buffer.from('vault'), mint.toBuffer());
-const cardAddress = user => pda(Buffer.from('user_card'),vaultAddress.toBuffer(),user.toBuffer());
 const big = x => BigInt(x.toString());
 export const explorer = (kind, id) => 'https://explorer.solana.com/' + kind + '/' + id + '?cluster=devnet';
 let networkCheck;
@@ -22,31 +19,50 @@ function verifyNetwork() {
     if (hash !== cfg.genesis) throw Error('Операции разрешены только в Solana Devnet.');
   }).catch(e => {networkCheck = undefined; throw e;});
 }
-export async function getVault() {
-  await verifyNetwork();
-  const state = await program.account.vaultState.fetchNullable(vaultAddress);
-  if (!state) return null;
-  if (!state.tokenMint.equals(mint)) throw Error('У vault другой токен.');
-  return {...state, decimals:6, minDeposit:big(state.minDeposit),
-    totalTokens:big(state.totalTokens), totalShares:big(state.totalShares)};
+function tokenBalance(key, info, owner, expectedMint) {
+  const token = unpackAccount(key, info);
+  if (!token.owner.equals(owner) || !token.mint.equals(expectedMint) || !token.isInitialized)
+    throw Error('Неверный владелец или mint токен-аккаунта.');
+  return token.amount;
 }
-async function tokenBalance(key) {
-  if (!(await connection.getAccountInfo(key, 'confirmed'))) return 0n;
-  return BigInt((await connection.getTokenAccountBalance(key, 'confirmed')).value.amount);
+function decode(info, name) {
+  if (!info.owner.equals(programId)) throw Error('Неверный владелец аккаунта Vault.');
+  return program.coder.accounts.decode(name, info.data);
+}
+export async function getVault(minContextSlot) {
+  await verifyNetwork();
+  const {context,value:[info,a,b,shares,base,second]} = await connection.getMultipleAccountsInfoAndContext(
+    [vaultAddress,accountA,accountB,shareMint,mint,mintB], {commitment:'confirmed',minContextSlot});
+  if (!info) return null;
+  const state = decode(info,'vaultState');
+  const supply = unpackMint(shareMint,shares);
+  if (!state.tokenMint.equals(mint) || !state.vaultTokenAccount.equals(accountA) ||
+      !state.shareMint.equals(shareMint) || !supply.mintAuthority?.equals(vaultAddress) ||
+      [supply,unpackMint(mint,base),unpackMint(mintB,second)].some(m => m.decimals !== 6) ||
+      supply.supply !== big(state.totalShares)) throw Error('Проверьте mint, PDA и выпуск shares Vault.');
+  const balanceA = tokenBalance(accountA,a,vaultAddress,mint);
+  const balanceB = tokenBalance(accountB,b,vaultAddress,mintB);
+  return {...state, slot:context.slot, balanceA, balanceB, decimals:6, minDeposit:big(state.minDeposit),
+    totalTokens:big(state.totalTokens), totalShares:supply.supply};
 }
 export async function getUser(user, state) {
   const base = getAssociatedTokenAddressSync(mint,user);
-  const share = getAssociatedTokenAddressSync(state.shareMint,user);
-  const [sol, balance, shares, card] = await Promise.all([
-    connection.getBalance(user),tokenBalance(base),tokenBalance(share),
-    program.account.userCard.fetchNullable(cardAddress(user))
-  ]);
-  return {sol, balance, shares, card:card && {shares:big(card.shares),deposited:big(card.deposited)}, base, share};
+  const share = getAssociatedTokenAddressSync(shareMint,user);
+  const [wallet,a,s,c,fee] = await connection.getMultipleAccountsInfo(
+    [user,base,share,cardAddress(user),state.feeWallet], {commitment:'confirmed',minContextSlot:state.slot});
+  const card = c && decode(c,'userCard');
+  if (card && (!card.owner.equals(user) || !card.vault.equals(vaultAddress)))
+    throw Error('Карточка не принадлежит пользователю или Vault.');
+  if (!unpackAccount(state.feeWallet,fee).mint.equals(mint) || state.feeWallet.equals(accountA))
+    throw Error('Некорректный счёт комиссии Vault.');
+  return {sol:wallet?.lamports ?? 0, balance:a ? tokenBalance(base,a,user,mint) : 0n,
+    shares:s ? tokenBalance(share,s,user,shareMint) : 0n, base, share,
+    card:card && {shares:big(card.shares),deposited:big(card.deposited)}};
 }
 export async function runAction(wallet, user, kind, amount, onSent) {
   await verifyNetwork();
   const state = await getVault();
-  if (!state) throw Error('Сначала подготовьте демо-vault.');
+  if (!state) throw Error('Vault Mint A не найден.');
   const view = await getUser(user, state);
   if (!wallet.publicKey?.equals(user)) throw Error('Аккаунт Phantom изменился.');
   const identity = {vaultState:vaultAddress,userCard:cardAddress(user),user};
@@ -112,6 +128,6 @@ export async function recentActivity() {
     const ix = messages.get(row.signature)?.instructions.find(item =>
       item.programId.equals(programId) && item.accounts?.some(key => key.equals(vaultAddress)));
     const decoded = ix && program.coder.instruction.decode(ix.data, 'base58');
-    return {...row, operation:decoded?.name, amount:decoded?.data.amount ?? decoded?.data.shares};
+    return {...row, operation:decoded?.name, amount:decoded?.data.amount ?? decoded?.data.shares ?? decoded?.data.amountIn, toSecond:decoded?.data.toSecond};
   });
 }

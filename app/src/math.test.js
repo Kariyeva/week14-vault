@@ -21,3 +21,10 @@ test('minimum, card, overdraft, and strategy restrictions', () => {
   assert.throws(() => checkedQuote('withdraw', 1n, vault, {...user,card:null}), /карточку/);
   assert.throws(() => checkedQuote('withdraw', 1n, vault, user), /Недостаточно shares/);
 });
+test('withdrawal stays locked until the last B is swapped back, even after closing CLMM', () => {
+  const state = {...vault,totalTokens:98954588n,totalShares:99000000n,paused:true};
+  const owner = {...user,shares:state.totalShares,card:{shares:state.totalShares}};
+  assert.throws(() => checkedQuote('withdraw',owner.shares,{...state,swapActive:true},owner),/рыночную/);
+  assert.deepEqual(checkedQuote('withdraw',owner.shares,{...state,swapActive:false},owner),
+    {tokens:state.totalTokens});
+});

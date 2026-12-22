@@ -8,10 +8,10 @@ export function ownership(shares, total) {
 
 export function metrics(vault, user) {
   const value = amount => amount == null ? '—' : format(amount);
-  const price = shares => vault?.totalShares && shares != null
+  const price = shares => !vault?.swapActive && vault?.totalShares && shares != null
     ? format(withdrawQuote(shares,vault.totalTokens,vault.totalShares)) : '—';
   return {
-    tokens:value(vault?.totalTokens), supply:value(vault?.totalShares),
+    tokens:value(vault?.balanceA), freeB:value(vault?.balanceB), supply:value(vault?.totalShares),
     price:price(1000000n), balance:value(user?.balance), shares:value(user?.shares),
     fraction:ownership(user?.shares,vault?.totalShares), estimate:price(user?.shares),
     sol:user ? format(BigInt(user.sol),9) : '—',
@@ -21,7 +21,9 @@ export function metrics(vault, user) {
 }
 
 export function activityFields(row) {
-  const names = {initializeVault:'Создание Vault',deposit:'Депозит',withdraw:'Вывод',createUserCard:'Карточка'};
+  const names = {initializeVault:'Создание Vault',deposit:'Депозит',withdraw:'Вывод',createUserCard:'Карточка',
+    swapTokens:row.toSecond ? 'Swap A → B' : 'Swap B → A', openPosition:'Открытие CLMM',
+    closePosition:'Закрытие CLMM', collectFees:'Сбор комиссий'};
   return [
     names[row.operation] ?? 'Операция Vault',
     row.amount == null ? '—' : format(BigInt(row.amount.toString())) +

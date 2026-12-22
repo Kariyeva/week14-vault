@@ -1,3 +1,4 @@
+import {programId, vaultAddress as clmmVault, mint as mintA, mintB, strategyAddress as swapStrategy, accountA, accountB} from '../addresses.js';
 import {Program} from '@coral-xyz/anchor';
 import BN from 'bn.js';
 import {Buffer} from 'buffer';
@@ -15,21 +16,14 @@ import poolConfig from '../../../config/raydium-pool.json' with {type:'json'};
 import {ARRAYS, POOL, decodePool, decodePosition, rangeStatus, tickArrayStart} from './position.js';
 
 const key = value => new PublicKey(value);
-const programId = key(config.program);
+export {clmmVault};
 const clmmProgram = key(POOL.program);
 const poolState = key(POOL.id);
-const mintA = key(poolConfig.mintA);
-const mintB = key(poolConfig.mintB);
 const tokenVault0 = key(poolConfig.accounts.mintAVault);
 const tokenVault1 = key(poolConfig.accounts.mintBVault);
 const pda = (owner, seed, address) =>
   PublicKey.findProgramAddressSync([Buffer.from(seed), address.toBuffer()], owner)[0];
 
-// The week 14 deposit demo uses mint B. Only this panel uses the strategy for mint A.
-export const clmmVault = pda(programId, 'vault', mintA);
-const swapStrategy = pda(programId, 'strategy', clmmVault);
-const accountA = pda(programId, 'vault_tokens', mintA);
-const accountB = pda(programId, 'vault_second', clmmVault);
 const personal = mint => pda(clmmProgram, 'position', mint);
 const bn = value => new BN(value.toString());
 const amount = value => BigInt(value.toString());

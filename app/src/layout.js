@@ -27,8 +27,9 @@ export const layout = `
 <div class="title"><h1 id="title"></h1><button id="refresh">Обновить</button></div>
 <div class="pair summary">
   <section class="hero">
-    <h2>Баланс Vault в токенах</h2>
+    <h2>Свободно в Vault · Mint A</h2>
     <strong id="tokens">—</strong>
+    <div>Свободно Mint B · <b id="freeB">—</b></div>
     <div class="grid">${metric('supply','Выпущено shares')}${metric('price','Токенов за share')}</div>
     <footer>
       <span>${icon('shield')}Vault <b id="mode"></b></span>
@@ -39,8 +40,8 @@ export const layout = `
     <h2>${icon('wallet')}Мой кошелёк</h2>
     <p id="user-view"></p>
     <div class="grid">
-      ${metric('balance','Токены')}${metric('shares','Мои shares')}${metric('fraction','Доля в Vault')}
-      ${metric('sol','SOL')}${metric('estimate','Стоимость в токенах')}
+      ${metric('balance','Mint A')}${metric('shares','Мои shares')}${metric('fraction','Доля в Vault')}
+      ${metric('sol','SOL')}${metric('estimate','Оценка в Mint A')}
     </div>
     <button id="card" disabled>Создать карточку</button>
   </section>

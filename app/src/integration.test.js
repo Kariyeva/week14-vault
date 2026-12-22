@@ -1,20 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PublicKey} from '@solana/web3.js';
+import {vaultAddress} from './client.js';
 import {clmmVault} from './clmm/transactions.js';
 import {swapVault} from './swap/swap.js';
 import config from './config.json' with {type:'json'};
 import pool from '../../config/raydium-pool.json' with {type:'json'};
 import idl from './idl.json' with {type:'json'};
 
-test('Swap and CLMM share the strategy PDA, distinct from the deposit demo', () => {
+test('Dashboard, Swap and CLMM share one Mint A strategy PDA', () => {
   const derive = mint => PublicKey.findProgramAddressSync(
     [Buffer.from('vault'), new PublicKey(mint).toBuffer()], new PublicKey(config.program)
   )[0];
-  assert.equal(config.mint, pool.mintB);
+  assert.equal(config.mint, pool.mintA);
   assert.ok(swapVault.equals(clmmVault));
   assert.ok(swapVault.equals(derive(pool.mintA)));
-  assert.ok(!swapVault.equals(derive(config.mint)));
+  assert.ok(vaultAddress.equals(swapVault) && !vaultAddress.equals(derive(pool.mintB)));
 });
 
 test('the merged IDL exposes all web instructions and unique account layouts', () => {

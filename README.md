@@ -42,15 +42,17 @@
 - `client.js` использует Anchor 0.31.1, частичный IDL, Solana web3.js и SPL Token. Перед чтением проверяет genesis hash Devnet. Подпись остаётся в Phantom.
 - В `programs/simple_vault/src/` Rust и Anchor реализуют инструкции Vault, Swap и CLMM. В `scripts/` находятся сценарии Raydium, в `tests/` — тесты программы, в `receipts/` — предыдущие результаты.
 
-### Аккаунты демо-Vault
+### Единый Vault стратегии на Mint A
 
-Базовый [mint](https://explorer.solana.com/address/HrABhekXByAgF4hzAtqyEuR2M3a7aZJ3EHuZ9ZeMD28F?cluster=devnet) задан в `app/src/config.json`. Адреса PDA выводятся из Program ID и указанных ниже seeds.
+Базовый [Mint A](https://explorer.solana.com/address/v29V4VzrjQkuxGVvToPLFKwDMLr6i5zdhRsYJXdyCps?cluster=devnet) задан в `app/src/config.json`. Адреса PDA выводятся из Program ID и указанных ниже seeds.
 
 | Аккаунт | Seeds | Кто управляет и что хранится |
 |---|---|---|
-| [VaultState](https://explorer.solana.com/address/C8BDxmPit2BvxedD5uQXmRtDkmfb8kaV6intLP7H6XYM?cluster=devnet) | vault, mint | Программа хранит admin, минимум, счёт комиссии, флаги и итоги |
-| [Vault Token Account](https://explorer.solana.com/address/4W47FZwekwTz47kuRoA9ipFPj2oL44T7adRkwmxvrUDc?cluster=devnet) | vault_tokens, mint | SPL Token, распоряжается VaultState PDA |
-| [Share Mint](https://explorer.solana.com/address/8FB2rBZBfptdGgF4RhWbjUrMU7cfCdvvWJVcLD9XfBpP?cluster=devnet) | share_mint, mint | SPL Token, выпуск разрешён VaultState PDA |
+| [VaultState](https://explorer.solana.com/address/4AWPqCSaV8h4J1pVL9AtSCrL86c1VVGFfYXUrAYAuZg9?cluster=devnet) | vault, mint | Программа хранит admin, минимум, счёт комиссии, флаги и итоги |
+| [Vault Token Account](https://explorer.solana.com/address/2EoNhj1rtErKCgJtFKk6iVvmMwMg3oHmz741WTQZhBMG?cluster=devnet) | vault_tokens, mint | SPL Token, распоряжается VaultState PDA |
+| [Share Mint](https://explorer.solana.com/address/XuUeh2WE4d5pKYqBJHXV6E2eTFN83KpSrWYNVsQAeaD?cluster=devnet) | share_mint, mint | SPL Token, выпуск разрешён VaultState PDA |
+| SwapStrategy | strategy, VaultState | `Gn1127YxFRkgWt4nzCDpwzh7VHaBX8RuCm4XuqdQ4m2j` |
+| Счёт Mint B | vault_second, VaultState | `HqM1vaesAswKtfP5Bnko2jxCkJErB95kGu1kuVMiVZPW` |
 | UserCard | user_card, VaultState, пользователь | Программа учитывает вклад и shares владельца |
 | Два ATA пользователя | стандартные ATA для базового mint и share mint | SPL Token, подпись пользователя |
 
@@ -73,13 +75,23 @@ npm --prefix app run dev
 
 ## Демо в Devnet
 
-Предыдущие транзакции демо-Vault из истории Devnet — [депозит 10 токенов](https://explorer.solana.com/tx/5qiZbJi2DRWfH6CTWFLJZ3w6vSStgDsTKT1LBdsmxQGdT8mKETziqHozxen6ExUxBev5iFdSwEcxqcDiqGMtzzMV?cluster=devnet) и [вывод 4 shares](https://explorer.solana.com/tx/YcVtYDUj6k37vNxviiPbT1jN8QQjVRfpkxjjuGNf4FFVHxpfrhhPPqbTRLqYaunYHNvD4hEzkrEPKo4cXGxFjPd?cluster=devnet).
+Все модули используют PDA из `app/src/addresses.js`. Порядок токенов задают адреса `mintA` и `mintB` пула Raydium. Символы из метаданных могут отличаться. Старый демо-Vault Mint B, его карточки и shares остаются в сети. Средства и права из него не переносятся. Архивные скриншоты могут показывать прежний Vault.
 
-1. Откройте обзор, проверьте сеть, адреса, учтённые токены и shares. История показывает до пяти последних записей по адресу Vault для всех пользователей. Сумма обозначает аргумент инструкции. Для вывода это сжигаемые shares. Если RPC не возвращает подробности или IDL не знает инструкцию, доступна ссылка на транзакцию.
-2. Подключите отдельный тестовый Phantom с Devnet SOL и токенами указанного mint. Если карточки нет, создайте её с подтверждением Phantom. При необходимости владелец тестовых средств может проверить пополнение через `node app/scripts/demo.cjs fund АДРЕС_PHANTOM`. Отправка с флагом `--send` требует доступа к кошельку с тестовыми средствами.
-3. Проверьте отказ для нуля и превышения баланса. Введите допустимую сумму, сверьте комиссию и shares. Отмените запрос Phantom для проверки отказа, затем подтвердите депозит. Дождитесь статуса, проверьте Explorer и изменение балансов.
-4. Откройте «Администратор». Сверьте адрес Vault в Swap и CLMM, рассчитайте обмен в обоих направлениях и проверьте диапазон позиции. Обе панели используют Vault стратегии Mint A. Депозит и вывод в обзоре относятся к отдельному демо-Vault Mint B.
-5. Выведите часть доступных shares, проверьте Burn и Transfer в Explorer, затем отключите Phantom. Данные обновляются после подтверждения, вручную и каждые 20 секунд.
+1. Проверьте адрес Vault, свободные остатки и выпуск shares в обзоре. История показывает последние пять операций Vault. При выводе сумма указана в shares.
+2. Подключите Phantom в Devnet. Для вклада нужны SOL и Mint A в ATA кошелька. Карточка и ATA shares привязаны к новому Vault. Счёт комиссии берётся из VaultState. Повторная инициализация не требуется.
+3. При `swapActive` контракт запрещает и депозит, и вывод. Отдельная пауза `paused` запрещает депозит, но допускает вывод при неактивной стратегии. Во время активной стратегии используйте просмотр и симуляции. Не закрывайте действующую позицию ради проверки.
+
+### Учёт стратегии и локальная проверка
+
+Администратор обменивает часть A на B и открывает позицию. Dashboard показывает свободные SPL-остатки без вложенной ликвидности. Во время работы стратегии `totalTokens` не отражает стоимость всех активов, поэтому цена share и оценка вывода скрыты. Сбор комиссий увеличивает остатки и накопительные счётчики `feesCollectedA/B`. Повторно складывать эти значения нельзя. Закрытие возвращает ликвидность, но при остатке B блокировка сохраняется. После полного обмена B → A программа обновляет `totalTokens` и снимает блокировку. Итог зависит от курсов, комиссий и округления.
+
+Для полного цикла установите `solana-test-validator` и выполните из корня после установки зависимостей приложения:
+
+```bash
+node app/scripts/local-cycle.mjs
+```
+
+Нужны свободные порты 18999 и 19000 и доступ к Devnet для чтения копий программ и аккаунтов Raydium. Проверка запускает временный валидатор, создаёт отдельные ключи и пустой Vault на Mint A, использует локальные тестовые балансы. Подписи создают временные ключи вместо расширения Phantom. Тест проверяет депозит, shares, ограничения, Swap, открытие CLMM, стороннюю сделку для начисления комиссии, сбор, закрытие, обратный обмен и полный вывод. При изменении цены пула диапазон и лимиты теста могут потребовать корректировки.
 
 ## Интеграция и ограничения
 
@@ -90,7 +102,7 @@ npm --prefix app run dev
 `npm --prefix app test` запускает локальные тесты всех веб-модулей. Корневая команда `npm test` использует Devnet и отправляет транзакции. Для проверки без внешних отправок запускайте `tests/vault.ts` в изолированной локальной копии с тестовым валидатором и отдельным тестовым кошельком.
 
 
-На [странице администратора](http://127.0.0.1:5173/#admin) верхняя карточка относится к демо-Vault для Mint B. В разделе «Позиция CLMM» используются [Vault для Mint A](https://explorer.solana.com/address/4AWPqCSaV8h4J1pVL9AtSCrL86c1VVGFfYXUrAYAuZg9?cluster=devnet) и [пул Raydium](https://explorer.solana.com/address/7z3nKcJrf1ReUBtrCMQRTKGDCQ7fYsZEnoVkhP7vC6AU?cluster=devnet). Адрес стратегии выводится из `strategy` и PDA этого Vault. [Материалы исходной реализации](README.week13.md).
+На [странице администратора](http://127.0.0.1:5173/#admin) верхняя карточка показывает администратора и NFT того же Vault на Mint A. В разделе «Позиция CLMM» используются [Vault для Mint A](https://explorer.solana.com/address/4AWPqCSaV8h4J1pVL9AtSCrL86c1VVGFfYXUrAYAuZg9?cluster=devnet) и [пул Raydium](https://explorer.solana.com/address/7z3nKcJrf1ReUBtrCMQRTKGDCQ7fYsZEnoVkhP7vC6AU?cluster=devnet). Адрес стратегии выводится из `strategy` и PDA этого Vault. [Материалы исходной реализации](README.week13.md).
 
 Данные доступны для просмотра без кошелька. Для действий подключите Phantom администратора, указанного **в панели CLMM**, с Devnet SOL для комиссий и ренты. Контракт проверяет подпись и связь администратора с Vault. Перед подписью клиент заново читает аккаунты, симулирует операцию и показывает параметры для подтверждения.
 
@@ -108,7 +120,7 @@ npm --prefix app run dev
 
 ### Подключение модулей
 
-В `app/src/admin.js` вызов `updateAdmin` связывает оба модуля с одним подключённым кошельком. Права на операции проверяются по аккаунту стратегии Mint A независимо от прав демо-Vault. После подтверждения операции панель обновляет и соседний модуль с учётом слота подтверждения. Подтверждённое изменение CLMM сбрасывает старую котировку Swap.
+В `app/src/admin.js` вызов `updateAdmin` связывает оба модуля с одним подключённым кошельком. Права на операции проверяются по полю admin общего Vault Mint A. После подтверждения операции панель обновляет и соседний модуль с учётом слота подтверждения. Подтверждённое изменение CLMM сбрасывает старую котировку Swap.
 
 - CLMM монтируется отдельно через `mountPosition`. Клиент `app/src/clmm/transactions.js` читает `SwapStrategy` и использует инструкции `open_position`, `collect_fees`, `close_position` из IDL. Тесты модуля включены в `npm --prefix app test`.
 - При swap_active запрещены депозит и вывод. paused блокирует депозит. Для вывода нужны shares и на ATA, и в карточке. Итоги Vault отражают учёт контракта, рыночная оценка CLMM не рассчитывается.
