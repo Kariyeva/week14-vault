@@ -286,6 +286,7 @@ export function mountPosition(root, ctx) {
     show('balances', state.balances?.map(v => formatUnits(v)).join(' / ') ?? '—');
     show('heading', position ? 'Ребалансировка позиции' : 'Открыть позицию');
     show('open', position ? 'Ребалансировать в Phantom' : 'Открыть в Phantom');
+    ctx.onState?.(state);
     updateAccess();
   }
 
@@ -297,7 +298,41 @@ export function mountPosition(root, ctx) {
     el('reload').disabled = busy || loading;
     el('suggest').disabled = busy || loading || !state.pool;
     for (const field of el('form').querySelectorAll('input')) field.disabled = busy;
+    ctx.onState?.(state);
     preview();
+  }
+
+  function applyRange(range) {
+    if (!canSimulate()) throw Error('Для применения диапазона нужен администраторский Phantom.');
+    const form = el('form');
+    form.lower.value = range.lowerText;
+    form.upper.value = range.upperText;
+    form.dispatchEvent(new Event('input', {bubbles:true}));
+    form.scrollIntoView({behavior:'smooth', block:'center'});
+  }
+
+  async function simulateRebalance() {
+    if (!canSimulate()) throw Error('Предварительная симуляция доступна администратору при открытой позиции.');
+    const params = preview();
+    if (!params) throw Error(el('hint').textContent || 'Проверьте параметры диапазона.');
+    busy = true;
+    updateAccess();
+    try {
+      const current = await ctx.readPosition(ctx.connection, state.slot);
+      if (current.nft !== state.nft || !current.position) {
+        throw Error('Позиция изменилась. Обновите данные перед симуляцией.');
+      }
+      state = current;
+      render();
+      return await ctx.simulateRebalance(ctx.connection, current, 'rebalance', params);
+    } finally {
+      busy = false;
+      if (alive) updateAccess();
+    }
+  }
+
+  function canSimulate() {
+    return Boolean(state.position && hasAccess() && !busy && !loading);
   }
 
   async function load(minContextSlot) {
@@ -404,6 +439,10 @@ export function mountPosition(root, ctx) {
   };
   dispose.updateAccess = updateAccess;
   dispose.reload = load;
+  dispose.getState = () => state;
+  dispose.canSimulate = canSimulate;
+  dispose.applyRange = applyRange;
+  dispose.simulateRebalance = simulateRebalance;
   return dispose;
 }
 

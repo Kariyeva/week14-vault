@@ -77,6 +77,69 @@
 .clmm-fields input { font-size: 17px; margin: 0 }
 .clmm-open small { padding: 0 }
 .clmm > *, .clmm-grid div, .clmm-fields label { min-width: 0 }
+
+.smart-assistant-card { margin-top: var(--gap) }
+.smart-assistant { display: grid; gap: 14px; margin-top: 20px }
+.smart-assistant > * { min-width: 0 }
+.smart-signal {
+  width: fit-content;
+  padding: 8px 13px;
+  border-radius: var(--pill);
+  background: var(--surface);
+  color: var(--light);
+  font-weight: 550;
+}
+.smart-signal[data-state="inside"] { color: var(--success) }
+.smart-signal[data-state="near"] { color: #fbbf24 }
+.smart-signal[data-state="outside"] { color: var(--error) }
+.smart-readings { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px }
+.smart-readings div { display: grid; gap: 4px }
+.smart-readings span, .smart-scale-labels, .smart-suggestion { color: var(--muted); font-size: 13px }
+.smart-readings strong { font-size: 18px; font-weight: 600 }
+.smart-scale {
+  position: relative;
+  height: 22px;
+  margin: 2px 8px;
+}
+.smart-scale-track {
+  position: absolute;
+  top: 8px;
+  right: 0;
+  left: 0;
+  height: 6px;
+  border-radius: var(--pill);
+  background: linear-gradient(90deg, #fbbf24 0%, var(--accent) 18%, #8970d9 82%, #fbbf24 100%);
+}
+.smart-scale i {
+  position: absolute;
+  z-index: 1;
+  top: 2px;
+  left: 50%;
+  width: 18px;
+  height: 18px;
+  border: 3px solid var(--text);
+  border-radius: 50%;
+  background: var(--accent);
+  transform: translateX(-50%);
+  box-shadow: 0 0 0 4px rgb(181 161 255 / 18%);
+}
+.smart-scale i[data-state="near"] { background: #fbbf24; box-shadow: 0 0 0 4px rgb(251 191 36 / 18%) }
+.smart-scale i[data-state="outside"] { background: var(--error); box-shadow: 0 0 0 4px rgb(248 113 113 / 18%) }
+.smart-scale-labels { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; font-variant-numeric: tabular-nums }
+.smart-scale-labels span:nth-child(2) { text-align: center }
+.smart-scale-labels span:last-child { text-align: right }
+.smart-warning:not([hidden]) {
+  padding: 10px 13px;
+  border-left: 3px solid #fbbf24;
+  border-radius: 4px;
+  background: rgb(251 191 36 / 8%);
+  color: #fcd878;
+}
+.smart-suggestion { margin: 0; color: var(--light) }
+.smart-actions { display: flex; flex-wrap: wrap; gap: 10px }
+.smart-feedback { min-height: 1.4em; margin: 0; overflow-wrap: anywhere }
+.smart-assistant-card #smart-rebalance { min-width: 0 }
+
 @media (min-width: 900px) {
   .clmm-grid { grid-template-columns: repeat(4,minmax(0,1fr)) }
   .clmm-fields { grid-template-columns: repeat(4,minmax(0,1fr)) }
@@ -85,4 +148,6 @@
 @media (max-width: 640px) {
   .clmm-grid, .clmm-fields { grid-template-columns: 1fr }
   .clmm-actions button { flex: 1 1 100% }
+  .smart-readings { grid-template-columns: 1fr }
+  .smart-actions button { flex: 1 1 100% }
 }
