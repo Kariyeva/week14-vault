@@ -109,9 +109,4 @@
 
 .swap-result { flex-wrap: wrap }
 
-/* Only the separate week 12 page has this navigation. */
-#app:has(.swap-nav) {
-    min-width: 0;
-    overflow-wrap: anywhere;
-}
 .swap-module > *, .swap-pool > div { min-width: 0 }

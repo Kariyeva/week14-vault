@@ -1,4 +1,3 @@
-import { updateSwapAdmin } from './swap/admin.js';
 import { PublicKey } from '@solana/web3.js';
 import { explorer, getUser, getVault, runAction, vaultAddress } from './client.js';
 import { checkedQuote, format, parseAmount } from './math.js';
@@ -93,7 +92,6 @@ function render() {
     $(kind).querySelector('small').textContent = hint;
     $(kind).querySelector('button').disabled = busy || refreshing || !ready;
   }
-  updateSwapAdmin(address, phantom(), refresh);
 }
 async function refresh() {
   const id = ++epoch;

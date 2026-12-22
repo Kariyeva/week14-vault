@@ -364,7 +364,7 @@ export function mountPosition(root, ctx) {
         const updated = state.vault?.positionNftMint.equals(confirmation.expected);
         note(updated ? 'Операция подтверждена. Позиция обновлена.' :
           'Подтверждено. Проверьте NFT в Explorer и обновите позицию.', updated ? 'success' : '');
-        try { await ctx.refresh(); } catch { /* Dashboard reports its own RPC errors. */ }
+        try { await ctx.refresh(confirmation.slot); } catch { /* Dashboard reports its own RPC errors. */ }
       }
       busy = false;
       if (alive) updateAccess();
@@ -403,6 +403,7 @@ export function mountPosition(root, ctx) {
     refresh.removeEventListener('click',reload);
   };
   dispose.updateAccess = updateAccess;
+  dispose.reload = load;
   return dispose;
 }
 

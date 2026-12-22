@@ -738,7 +738,7 @@ export function mountSwap(root, { connection, vaultAddress, authorize, refresh }
             }
 
             try {
-                await Promise.all([refresh(),reload(slot)]);
+                await Promise.all([refresh(slot),reload(slot)]);
             } catch {
                 if (!disposed) {
                     status("Обмен подтверждён. Обновите балансы вручную.");
@@ -772,20 +772,21 @@ export function mountSwap(root, { connection, vaultAddress, authorize, refresh }
     form.addEventListener("input", clearQuote);
     swapButton.addEventListener("click", submitSwap);
 
-    function refreshPanel() {
+    function refreshPanel(minContextSlot) {
         if (busy || disposed || location.hash !== "#admin") return;
         clearQuote();
-        reload().catch(error => status(errorText(error), true));
+        return reload(minContextSlot).catch(error => status(errorText(error), true));
     }
+    const manualRefresh = () => refreshPanel();
     const refreshButton = document.getElementById("refresh");
-    refreshButton?.addEventListener("click", refreshPanel);
-    window.addEventListener("hashchange", refreshPanel);
+    refreshButton?.addEventListener("click", manualRefresh);
+    window.addEventListener("hashchange", manualRefresh);
     refreshPanel();
 
     const dispose = () => {
         clearTimeout(expiration);
-        refreshButton?.removeEventListener("click", refreshPanel);
-        window.removeEventListener("hashchange", refreshPanel);
+        refreshButton?.removeEventListener("click", manualRefresh);
+        window.removeEventListener("hashchange", manualRefresh);
         disposed = true;
         version++;
 
@@ -794,5 +795,6 @@ export function mountSwap(root, { connection, vaultAddress, authorize, refresh }
         swapButton.removeEventListener("click", submitSwap);
     };
     dispose.updateAccess = updateAccess;
+    dispose.reload = refreshPanel;
     return dispose;
 }
